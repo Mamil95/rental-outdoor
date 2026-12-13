@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "TKTDW",
   },
   icons: {
@@ -34,7 +34,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#1e1e22",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({
@@ -44,7 +44,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className="min-h-screen antialiased selection:bg-sunset-200 selection:text-charcoal-950">
+      <body className="min-h-screen antialiased bg-[#f5f6f8] text-slate-900 selection:bg-amber-200 selection:text-slate-900">
         {children}
       </body>
     </html>

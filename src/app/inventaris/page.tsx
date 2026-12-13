@@ -455,7 +455,7 @@ export default function InventarisPage() {
               </div>
 
               {/* Kategori Utama */}
-              <div className="flex gap-2 overflow-x-auto pb-1">
+              <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
                 <button
                   onClick={() => {
                     setCatFilter("ALL");
@@ -489,7 +489,7 @@ export default function InventarisPage() {
 
               {/* Sub-Kategori (Opsional, otomatis tampil jika kategori punya sub-jenis) */}
               {availableSubCategories.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                   <span className="text-[11px] font-bold text-charcoal-400 uppercase whitespace-nowrap">
                     Jenis:
                   </span>
@@ -1004,7 +1004,7 @@ export default function InventarisPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full min-h-[48px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold border-b-4 border-sunset-500"
+                className="w-full min-h-[48px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold"
               >
                 {saving ? "Menyimpan..." : "Simpan Alat"}
               </button>
@@ -1165,7 +1165,7 @@ export default function InventarisPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full min-h-[48px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold border-b-4 border-sunset-500"
+                className="w-full min-h-[48px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold"
               >
                 {saving ? "Menyimpan..." : "Simpan Paket"}
               </button>

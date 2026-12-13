@@ -568,7 +568,7 @@ export default function PosPage() {
 
           {catalogTab === "items" && (
             <div className="space-y-2">
-              <div className="flex gap-2 overflow-x-auto pb-1">
+              <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
                 <button
                   type="button"
                   onClick={() => {
@@ -603,7 +603,7 @@ export default function PosPage() {
               </div>
 
               {subCategoryOptions.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                   <span className="text-[11px] font-bold text-charcoal-400 uppercase">
                     Jenis:
                   </span>
@@ -1011,7 +1011,7 @@ export default function PosPage() {
         </section>
 
         {/* Ringkasan & Tombol Simpan */}
-        <section className="bg-charcoal-900 text-white rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg border-t-4 border-sunset-500">
+        <section className="bg-charcoal-900 text-white rounded-2xl p-4 sm:p-5 space-y-3 shadow-md">
           <div className="flex items-center justify-between text-sm">
             <span className="text-charcoal-300">
               Subtotal ({totalCartUnits} item × {Math.round(priceMultiplier * 100)}

@@ -153,7 +153,7 @@ export default function PelangganPage() {
           />
         </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
           <button
             onClick={() => setFlagFilter("ALL")}
             className={`min-h-[42px] px-4 rounded-full text-xs font-bold whitespace-nowrap border ${
@@ -327,7 +327,7 @@ export default function PelangganPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full min-h-[46px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold text-sm border-b-4 border-sunset-500"
+                className="w-full min-h-[46px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-bold text-sm"
               >
                 {saving ? "Menyimpan..." : "Simpan Status Pelanggan"}
               </button>

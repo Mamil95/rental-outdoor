@@ -418,7 +418,7 @@ function TransaksiDetailContent() {
             <button
               onClick={() => updateStatus("SEDANG_DISEWA")}
               disabled={busy}
-              className="min-h-[50px] px-4 rounded-2xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm border-b-4 border-sunset-500"
+              className="min-h-[50px] px-4 rounded-2xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm"
             >
               <CheckCircle2 className="w-5 h-5 text-sunset-400" />
               <span>Serahkan Barang (Mulai Sewa)</span>
@@ -1048,7 +1048,7 @@ function TransaksiDetailContent() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[52px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-extrabold text-base shadow-md border-b-4 border-sunset-500"
+                className="w-full min-h-[52px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-extrabold text-base shadow-sm"
               >
                 {busy
                   ? "Menyimpan Pengembalian..."

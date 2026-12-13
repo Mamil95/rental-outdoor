@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
-  PlusCircle,
+  Plus,
   ClipboardList,
   Tent,
   Users,
   LogOut,
+  PlusCircle,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -23,7 +24,7 @@ interface AppShellProps {
 const NAV_ITEMS = [
   { href: "/", label: "Beranda", icon: Home },
   { href: "/transaksi", label: "Transaksi", icon: ClipboardList },
-  { href: "/pos", label: "Kasir", icon: PlusCircle, highlight: true },
+  { href: "/pos", label: "Kasir", icon: Plus, isCenter: true },
   { href: "/inventaris", label: "Alat", icon: Tent },
   { href: "/pelanggan", label: "Pelanggan", icon: Users },
 ];
@@ -56,11 +57,11 @@ export default function AppShell({
   };
 
   return (
-    <div className="min-h-screen bg-[#faf8f5] text-charcoal-900 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-[#f5f6f8] text-slate-900 flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 bg-charcoal-900 text-white border-r border-charcoal-800 z-30">
-        <div className="p-5 border-b border-charcoal-800 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
+      <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 z-30">
+        <div className="p-5 border-b border-slate-100 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200/80 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
             <img
               src="/logo.jpg"
               alt="TKTDW Adventure"
@@ -68,11 +69,11 @@ export default function AppShell({
             />
           </div>
           <div className="min-w-0">
-            <p className="font-extrabold text-base tracking-tight truncate text-sunset-400">
-              TKTDW
+            <p className="font-bold text-sm tracking-tight text-slate-900 truncate">
+              TKTDW ADVENTURE
             </p>
-            <p className="text-[11px] font-semibold tracking-wider text-charcoal-300 truncate uppercase">
-              Adventure • Go &amp; Fun
+            <p className="text-[11px] text-slate-400 truncate">
+              Internal POS System
             </p>
           </div>
         </div>
@@ -80,9 +81,9 @@ export default function AppShell({
         <div className="p-4">
           <Link
             href="/pos"
-            className="w-full min-h-[48px] rounded-xl bg-sunset-500 hover:bg-sunset-600 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-sunset-900/30 transition-colors"
+            className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors"
           >
-            <PlusCircle className="w-5 h-5" />
+            <PlusCircle className="w-4 h-4 text-amber-400" />
             <span>Transaksi Sewa Baru</span>
           </Link>
         </div>
@@ -95,30 +96,36 @@ export default function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`min-h-[46px] px-3.5 rounded-xl flex items-center gap-3 font-medium text-sm transition-colors ${
+                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-3 text-sm transition-colors ${
                   active
-                    ? "bg-sunset-500/15 text-sunset-400 border border-sunset-500/30 font-semibold"
-                    : "text-charcoal-200 hover:bg-charcoal-800 hover:text-white"
+                    ? "bg-slate-900 text-white font-semibold shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium"
                 }`}
               >
-                <Icon className="w-5 h-5 shrink-0" />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? "text-amber-400" : "text-slate-400"
+                  }`}
+                />
                 <span>{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-charcoal-800 space-y-3">
+        <div className="p-4 border-t border-slate-100 space-y-2.5">
           {userName && (
             <div className="px-2">
-              <p className="text-xs text-charcoal-400">Login sebagai</p>
-              <p className="text-sm font-semibold truncate">{userName}</p>
+              <p className="text-[11px] text-slate-400">Login sebagai</p>
+              <p className="text-sm font-semibold text-slate-800 truncate">
+                {userName}
+              </p>
             </div>
           )}
           <button
             onClick={handleLogout}
             disabled={loggingOut}
-            className="w-full min-h-[44px] px-3.5 rounded-xl bg-charcoal-800 hover:bg-red-900/60 text-charcoal-200 hover:text-white flex items-center gap-2.5 text-sm font-medium transition-colors"
+            className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-slate-600 flex items-center gap-2.5 text-sm font-medium transition-colors"
           >
             <LogOut className="w-4 h-4" />
             <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
@@ -128,95 +135,106 @@ export default function AppShell({
 
       {/* Main Content Area */}
       <div className="flex-1 md:pl-64 flex flex-col min-h-screen">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-charcoal-100 px-4 py-3 md:px-8 md:py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="md:hidden w-10 h-10 rounded-xl bg-white border border-charcoal-200 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
-              <img
-                src="/logo.jpg"
-                alt="TKTDW"
-                className="w-full h-full object-contain rounded-lg"
-              />
+        {/* Top Header dengan safe-area-inset-top agar tidak pernah tabrakan dengan jam/notch iPhone */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 pt-[env(safe-area-inset-top)]">
+          <div className="px-4 h-14 md:h-16 md:px-8 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="md:hidden w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                <img
+                  src="/logo.jpg"
+                  alt="TKTDW"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-base md:text-xl font-bold text-slate-900 truncate tracking-tight">
+                  {title}
+                </h1>
+                {subtitle && (
+                  <p className="hidden sm:block text-xs text-slate-500 truncate">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg md:text-2xl font-extrabold text-charcoal-900 truncate">
-                {title}
-              </h1>
-              {subtitle && (
-                <p className="text-xs md:text-sm text-charcoal-500 truncate">
-                  {subtitle}
-                </p>
-              )}
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {!hideFab && (
-              <Link
-                href="/pos"
-                className="hidden md:inline-flex min-h-[44px] px-4 rounded-xl bg-sunset-500 hover:bg-sunset-600 text-white font-bold text-sm items-center gap-2 transition-colors shadow-sm"
+            <div className="flex items-center gap-2 shrink-0">
+              {!hideFab && (
+                <Link
+                  href="/pos"
+                  className="hidden md:inline-flex min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm items-center gap-2 transition-colors"
+                >
+                  <PlusCircle className="w-4 h-4 text-amber-400" />
+                  <span>Sewa Baru</span>
+                </Link>
+              )}
+              <button
+                onClick={handleLogout}
+                disabled={loggingOut}
+                title="Keluar"
+                className="md:hidden min-h-[40px] min-w-[40px] rounded-xl text-slate-500 hover:text-red-600 hover:bg-slate-100 flex items-center justify-center"
               >
-                <PlusCircle className="w-4 h-4" />
-                <span>Sewa Baru</span>
-              </Link>
-            )}
-            <button
-              onClick={handleLogout}
-              disabled={loggingOut}
-              title="Keluar"
-              className="md:hidden min-h-[44px] min-w-[44px] rounded-xl border border-charcoal-200 bg-white text-charcoal-600 hover:text-red-600 flex items-center justify-center"
-            >
-              <LogOut className="w-5 h-5" />
-            </button>
+                <LogOut className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 px-4 py-4 md:px-8 md:py-6 pb-28 md:pb-10 max-w-6xl w-full mx-auto">
+        <main className="flex-1 px-4 py-4 md:px-8 md:py-6 pb-24 md:pb-10 max-w-5xl w-full mx-auto">
           {children}
         </main>
       </div>
 
-      {/* Mobile Floating Action Button (Quick Sewa Baru) */}
-      {!hideFab && pathname !== "/pos" && (
-        <Link
-          href="/pos"
-          className="md:hidden fixed right-4 bottom-24 z-30 h-14 px-4 rounded-full bg-sunset-500 hover:bg-sunset-600 active:scale-95 text-white font-bold text-sm shadow-lg shadow-sunset-700/30 flex items-center gap-2 transition-transform"
-        >
-          <PlusCircle className="w-5 h-5" />
-          <span>Sewa Baru</span>
-        </Link>
-      )}
-
-      {/* Mobile Bottom Navigation Bar (iPhone Thumb-Friendly) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-charcoal-200 pb-[env(safe-area-inset-bottom)]">
-        <div className="grid grid-cols-5 h-16">
+      {/* Mobile Bottom Navigation Bar — Solid White, Zero Bleed, iPhone Safe Area */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(15,23,42,0.05)] pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-5 h-16 items-center">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
+
+            if (item.isCenter) {
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="flex flex-col items-center justify-center gap-0.5"
+                >
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-sm transition-transform active:scale-95 ${
+                      active
+                        ? "bg-amber-500 text-white"
+                        : "bg-slate-900 text-amber-400"
+                    }`}
+                  >
+                    <Icon className="w-5 h-5 stroke-[2.5]" />
+                  </div>
+                  <span
+                    className={`text-[10px] font-semibold ${
+                      active ? "text-amber-600" : "text-slate-700"
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            }
+
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
+                className={`flex flex-col items-center justify-center gap-1 py-1 text-[11px] transition-colors ${
                   active
-                    ? "text-sunset-600 font-bold"
-                    : item.highlight
-                    ? "text-charcoal-800 font-semibold"
-                    : "text-charcoal-400 hover:text-charcoal-700"
+                    ? "text-slate-900 font-bold"
+                    : "text-slate-400 hover:text-slate-600 font-medium"
                 }`}
               >
-                <div
-                  className={`p-1.5 rounded-xl ${
-                    active
-                      ? "bg-sunset-100 text-sunset-600"
-                      : item.highlight
-                      ? "bg-charcoal-900 text-sunset-400"
-                      : ""
+                <Icon
+                  className={`w-5 h-5 ${
+                    active ? "text-slate-900 stroke-[2.2]" : "stroke-[1.8]"
                   }`}
-                >
-                  <Icon className="w-5 h-5" />
-                </div>
+                />
                 <span className="truncate max-w-full px-1">{item.label}</span>
               </Link>
             );

@@ -117,7 +117,7 @@ function TransaksiContent() {
           />
         </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
           {FILTER_TABS.map((t) => (
             <button
               key={t.key}
