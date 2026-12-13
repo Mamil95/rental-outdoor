@@ -1,0 +1,125 @@
+import { NextResponse } from "next/server";
+import { TransactionStatus } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { requireApiSession } from "@/lib/auth";
+
+export async function GET() {
+  const { errorResponse } = await requireApiSession();
+  if (errorResponse) return errorResponse;
+
+  const now = new Date();
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const endOfToday = new Date(now);
+  endOfToday.setHours(23, 59, 59, 999);
+
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+
+  const [
+    pickupToday,
+    returnToday,
+    overdueList,
+    todayRevenueAgg,
+    monthRevenueAgg,
+    todayTxCount,
+    activeRentalsCount,
+    items,
+    activeRentedItems,
+  ] = await Promise.all([
+    prisma.transaction.findMany({
+      where: {
+        status: TransactionStatus.BOOKING,
+        pickupAt: { gte: startOfToday, lte: endOfToday },
+      },
+      include: {
+        customer: { select: { id: true, name: true, whatsapp: true, flag: true } },
+        _count: { select: { items: true } },
+      },
+      orderBy: { pickupAt: "asc" },
+    }),
+    prisma.transaction.findMany({
+      where: {
+        status: TransactionStatus.SEDANG_DISEWA,
+        returnAt: { gte: now, lte: endOfToday },
+      },
+      include: {
+        customer: { select: { id: true, name: true, whatsapp: true, flag: true } },
+        _count: { select: { items: true } },
+      },
+      orderBy: { returnAt: "asc" },
+    }),
+    prisma.transaction.findMany({
+      where: {
+        status: TransactionStatus.SEDANG_DISEWA,
+        returnAt: { lt: now },
+      },
+      include: {
+        customer: { select: { id: true, name: true, whatsapp: true, flag: true } },
+        _count: { select: { items: true } },
+      },
+      orderBy: { returnAt: "asc" },
+    }),
+    prisma.transaction.aggregate({
+      where: {
+        status: { not: TransactionStatus.DIBATALKAN },
+        createdAt: { gte: startOfToday, lte: endOfToday },
+      },
+      _sum: { totalAmount: true, paidAmount: true },
+    }),
+    prisma.transaction.aggregate({
+      where: {
+        status: { not: TransactionStatus.DIBATALKAN },
+        createdAt: { gte: startOfMonth },
+      },
+      _sum: { totalAmount: true, paidAmount: true },
+    }),
+    prisma.transaction.count({
+      where: {
+        status: { not: TransactionStatus.DIBATALKAN },
+        createdAt: { gte: startOfToday, lte: endOfToday },
+      },
+    }),
+    prisma.transaction.count({
+      where: { status: TransactionStatus.SEDANG_DISEWA },
+    }),
+    prisma.item.findMany({
+      where: { isActive: true },
+      select: { totalStock: true, maintenanceStock: true },
+    }),
+    prisma.transactionItem.aggregate({
+      where: {
+        transaction: { status: TransactionStatus.SEDANG_DISEWA },
+      },
+      _sum: { qty: true },
+    }),
+  ]);
+
+  const totalUnits = items.reduce((acc, i) => acc + i.totalStock, 0);
+  const maintenanceUnits = items.reduce((acc, i) => acc + i.maintenanceStock, 0);
+  const rentedUnits = activeRentedItems._sum.qty ?? 0;
+  const readyUnits = Math.max(0, totalUnits - maintenanceUnits - rentedUnits);
+
+  return NextResponse.json({
+    summary: {
+      pickupTodayCount: pickupToday.length,
+      returnTodayCount: returnToday.length,
+      overdueCount: overdueList.length,
+      activeRentalsCount,
+      todayTxCount,
+      todayRevenueTotal: todayRevenueAgg._sum.totalAmount ?? 0,
+      todayRevenuePaid: todayRevenueAgg._sum.paidAmount ?? 0,
+      monthRevenueTotal: monthRevenueAgg._sum.totalAmount ?? 0,
+      monthRevenuePaid: monthRevenueAgg._sum.paidAmount ?? 0,
+      stockSummary: {
+        totalUnits,
+        readyUnits,
+        rentedUnits,
+        maintenanceUnits,
+      },
+    },
+    pickupToday,
+    returnToday,
+    overdueList,
+  });
+}

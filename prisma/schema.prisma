@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  KASIR
+}
+
+enum CustomerFlag {
+  NORMAL
+  AMAN_LANGGANAN
+  SERING_TELAT
+  BLACKLIST
+}
+
+enum GuaranteeType {
+  KTP
+  SIM
+  KARTU_PELAJAR
+  KTM
+  DEPOSIT_UANG
+}
+
+enum TransactionStatus {
+  BOOKING
+  SEDANG_DISEWA
+  SELESAI
+  DIBATALKAN
+}
+
+enum PaymentStatus {
+  DP
+  LUNAS
+}
+
+enum ReturnCondition {
+  BAIK
+  KOTOR
+  RUSAK
+  HILANG
+}
+
+model User {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  email        String?       @unique
+  name         String
+  passwordHash String
+  role         UserRole      @default(ADMIN)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  transactions Transaction[]
+
+  @@map("users")
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  items     Item[]
+
+  @@map("categories")
+}
+
+model Item {
+  id               String            @id @default(cuid())
+  name             String
+  sku              String?           @unique
+  categoryId       String
+  subCategory      String?
+  brand            String?
+  dailyPrice       Int
+  totalStock       Int               @default(0)
+  maintenanceStock Int               @default(0)
+  description      String?           @db.Text
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  category         Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  bundleItems      BundleItem[]
+  transactionItems TransactionItem[]
+
+  @@index([categoryId])
+  @@index([subCategory])
+  @@index([isActive])
+  @@map("items")
+}
+
+model Bundle {
+  id                 String              @id @default(cuid())
+  name               String
+  description        String?             @db.Text
+  dailyPrice         Int
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  bundleItems        BundleItem[]
+  transactionBundles TransactionBundle[]
+
+  @@index([isActive])
+  @@map("bundles")
+}
+
+model BundleItem {
+  id       String @id @default(cuid())
+  bundleId String
+  itemId   String
+  qty      Int    @default(1)
+
+  bundle Bundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([bundleId, itemId])
+  @@map("bundle_items")
+}
+
+model Customer {
+  id           String        @id @default(cuid())
+  name         String
+  whatsapp     String        @unique
+  flag         CustomerFlag  @default(NORMAL)
+  notes        String?       @db.Text
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  transactions Transaction[]
+
+  @@index([whatsapp])
+  @@index([flag])
+  @@map("customers")
+}
+
+model Transaction {
+  id              String            @id @default(cuid())
+  invoiceCode     String            @unique
+  customerId      String
+  createdById     String?
+  pickupAt        DateTime
+  returnAt        DateTime
+  actualReturnAt  DateTime?
+  durationHours   Int               @default(36)
+  durationDays    Int               @default(1)
+  priceMultiplier Float             @default(1)
+  guaranteeType   GuaranteeType
+  guaranteeNote   String?
+  status          TransactionStatus @default(BOOKING)
+  paymentStatus   PaymentStatus     @default(DP)
+  rentalSubtotal  Int               @default(0)
+  dpAmount        Int               @default(0)
+  paidAmount      Int               @default(0)
+  lateFee         Int               @default(0)
+  damageFee       Int               @default(0)
+  cleaningFee     Int               @default(0)
+  discountAmount  Int               @default(0)
+  totalAmount     Int               @default(0)
+  notes           String?           @db.Text
+  returnNotes     String?           @db.Text
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  customer  Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  items     TransactionItem[]
+  bundles   TransactionBundle[]
+
+  @@index([status, pickupAt, returnAt])
+  @@index([pickupAt])
+  @@index([returnAt])
+  @@index([customerId])
+  @@map("transactions")
+}
+
+model TransactionBundle {
+  id                 String            @id @default(cuid())
+  transactionId      String
+  bundleId           String
+  bundleNameSnapshot String
+  dailyPriceSnapshot Int
+  qty                Int               @default(1)
+  subtotal           Int
+
+  transaction Transaction       @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  bundle      Bundle            @relation(fields: [bundleId], references: [id], onDelete: Restrict)
+  items       TransactionItem[]
+
+  @@index([transactionId])
+  @@map("transaction_bundles")
+}
+
+model TransactionItem {
+  id                  String          @id @default(cuid())
+  transactionId       String
+  itemId              String
+  transactionBundleId String?
+  itemNameSnapshot    String
+  subCategorySnapshot String?
+  brandSnapshot       String?
+  dailyPriceSnapshot  Int
+  qty                 Int             @default(1)
+  subtotal            Int
+  returnedQty         Int             @default(0)
+  isCheckedIn         Boolean         @default(false)
+  conditionStatus     ReturnCondition @default(BAIK)
+  conditionNote       String?         @db.Text
+
+  transaction       Transaction        @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  item              Item               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  transactionBundle TransactionBundle? @relation(fields: [transactionBundleId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@index([itemId])
+  @@map("transaction_items")
+}
