@@ -602,7 +602,7 @@ export default function PosPage() {
                 ))}
               </div>
 
-              {subCategoryOptions.length > 0 && (
+              {catFilter !== "ALL" && subCategoryOptions.length > 0 && (
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                   <span className="text-[11px] font-bold text-charcoal-400 uppercase">
                     Jenis:

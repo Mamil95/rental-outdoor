@@ -10,6 +10,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/icons") ||
     pathname === "/icon.svg" ||
+    pathname === "/logo.png" ||
     pathname === "/logo.jpg" ||
     pathname === "/favicon.ico" ||
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))

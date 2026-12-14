@@ -85,79 +85,82 @@ export async function POST(
     const paymentStatus =
       newPaidAmount >= totalAmount ? PaymentStatus.LUNAS : PaymentStatus.DP;
 
-    const updated = await prisma.$transaction(async (tx) => {
-      for (const entry of itemInputs) {
-        const txItem = existing.items.find(
-          (i) => i.id === entry.transactionItemId
-        );
-        if (!txItem) continue;
+    const updated = await prisma.$transaction(
+      async (tx) => {
+        for (const entry of itemInputs) {
+          const txItem = existing.items.find(
+            (i) => i.id === entry.transactionItemId
+          );
+          if (!txItem) continue;
 
-        const conditionStatus = Object.values(ReturnCondition).includes(
-          entry.conditionStatus
-        )
-          ? entry.conditionStatus
-          : ReturnCondition.BAIK;
+          const conditionStatus = Object.values(ReturnCondition).includes(
+            entry.conditionStatus
+          )
+            ? entry.conditionStatus
+            : ReturnCondition.BAIK;
 
-        const returnedQty = Math.min(
-          txItem.qty,
-          Math.max(0, Math.round(Number(entry.returnedQty ?? txItem.qty)))
-        );
+          const returnedQty = Math.min(
+            txItem.qty,
+            Math.max(0, Math.round(Number(entry.returnedQty ?? txItem.qty)))
+          );
 
-        await tx.transactionItem.update({
-          where: { id: txItem.id },
-          data: {
-            returnedQty,
-            isCheckedIn: Boolean(entry.isCheckedIn),
-            conditionStatus,
-            conditionNote: entry.conditionNote
-              ? String(entry.conditionNote).trim()
-              : null,
-          },
-        });
-
-        // Jika ada unit rusak/kotor berat yang perlu masuk status Maintenance/Cuci
-        if (
-          entry.moveDamagedToMaintenance &&
-          (entry.damagedUnitsCount ?? 0) > 0
-        ) {
-          const itemRecord = await tx.item.findUnique({
-            where: { id: txItem.itemId },
-            select: { totalStock: true, maintenanceStock: true },
+          await tx.transactionItem.update({
+            where: { id: txItem.id },
+            data: {
+              returnedQty,
+              isCheckedIn: Boolean(entry.isCheckedIn),
+              conditionStatus,
+              conditionNote: entry.conditionNote
+                ? String(entry.conditionNote).trim()
+                : null,
+            },
           });
-          if (itemRecord) {
-            const addMaint = Math.round(Number(entry.damagedUnitsCount));
-            const nextMaint = Math.min(
-              itemRecord.totalStock,
-              itemRecord.maintenanceStock + addMaint
-            );
-            await tx.item.update({
+
+          // Jika ada unit rusak/kotor berat yang perlu masuk status Maintenance/Cuci
+          if (
+            entry.moveDamagedToMaintenance &&
+            (entry.damagedUnitsCount ?? 0) > 0
+          ) {
+            const itemRecord = await tx.item.findUnique({
               where: { id: txItem.itemId },
-              data: { maintenanceStock: nextMaint },
+              select: { totalStock: true, maintenanceStock: true },
             });
+            if (itemRecord) {
+              const addMaint = Math.round(Number(entry.damagedUnitsCount));
+              const nextMaint = Math.min(
+                itemRecord.totalStock,
+                itemRecord.maintenanceStock + addMaint
+              );
+              await tx.item.update({
+                where: { id: txItem.itemId },
+                data: { maintenanceStock: nextMaint },
+              });
+            }
           }
         }
-      }
 
-      return tx.transaction.update({
-        where: { id },
-        data: {
-          status: TransactionStatus.SELESAI,
-          actualReturnAt,
-          lateFee,
-          damageFee,
-          cleaningFee,
-          totalAmount,
-          paidAmount: newPaidAmount,
-          paymentStatus,
-          returnNotes,
-        },
-        include: {
-          customer: true,
-          bundles: true,
-          items: true,
-        },
-      });
-    });
+        return tx.transaction.update({
+          where: { id },
+          data: {
+            status: TransactionStatus.SELESAI,
+            actualReturnAt,
+            lateFee,
+            damageFee,
+            cleaningFee,
+            totalAmount,
+            paidAmount: newPaidAmount,
+            paymentStatus,
+            returnNotes,
+          },
+          include: {
+            customer: true,
+            bundles: true,
+            items: true,
+          },
+        });
+      },
+      { maxWait: 10000, timeout: 25000 }
+    );
 
     return NextResponse.json({ transaction: updated });
   } catch (error) {

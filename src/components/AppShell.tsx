@@ -60,14 +60,12 @@ export default function AppShell({
     <div className="min-h-screen bg-[#f5f6f8] text-slate-900 flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 z-30">
-        <div className="p-5 border-b border-slate-100 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200/80 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
-            <img
-              src="/logo.jpg"
-              alt="TKTDW Adventure"
-              className="w-full h-full object-contain rounded-lg"
-            />
-          </div>
+        <div className="px-4 py-4 border-b border-slate-100 flex items-center gap-3">
+          <img
+            src="/logo.png"
+            alt="TKTDW Adventure"
+            className="w-12 h-12 object-contain shrink-0"
+          />
           <div className="min-w-0">
             <p className="font-bold text-sm tracking-tight text-slate-900 truncate">
               TKTDW ADVENTURE
@@ -139,13 +137,11 @@ export default function AppShell({
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 pt-[env(safe-area-inset-top)]">
           <div className="px-4 h-14 md:h-16 md:px-8 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="md:hidden w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
-                <img
-                  src="/logo.jpg"
-                  alt="TKTDW"
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              <img
+                src="/logo.png"
+                alt="TKTDW"
+                className="md:hidden w-10 h-10 object-contain shrink-0"
+              />
               <div className="min-w-0">
                 <h1 className="text-base md:text-xl font-bold text-slate-900 truncate tracking-tight">
                   {title}

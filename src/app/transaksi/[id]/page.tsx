@@ -16,6 +16,7 @@ import {
   toLocalDatetimeInputValue,
 } from "@/lib/format";
 import { buildWhatsAppReceiptUrl } from "@/lib/whatsapp";
+import { generateReceiptPngFile } from "@/lib/receipt-image";
 import type {
   CustomerFlag,
   GuaranteeType,
@@ -34,7 +35,9 @@ import {
   X,
   CheckSquare,
   Square,
-  MapPin,
+  Share2,
+  Download,
+  Loader2,
 } from "lucide-react";
 
 interface TxDetail {
@@ -112,6 +115,8 @@ function TransaksiDetailContent() {
   const [tx, setTx] = useState<TxDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [sharingImg, setSharingImg] = useState(false);
+  const [shareHint, setShareHint] = useState("");
 
   // Modal Pengembalian (Check-in)
   const [checkinOpen, setCheckinOpen] = useState(false);
@@ -144,12 +149,11 @@ function TransaksiDetailContent() {
     loadTx();
   }, [loadTx]);
 
-  // Hitung saran denda keterlambatan: 50% dari tarif dasar 1 periode (36 jam) per blok keterlambatan 36 jam (dengan toleransi 2 jam)
   const computeSuggestedLateFee = useCallback(
     (transaction: TxDetail, actualDate: Date) => {
       const due = new Date(transaction.returnAt);
       const diffHours = (actualDate.getTime() - due.getTime()) / (1000 * 60 * 60);
-      if (diffHours <= 2) return 0; // Toleransi awal 2 jam
+      if (diffHours <= 2) return 0;
       const basePerPeriod =
         transaction.priceMultiplier > 0
           ? Math.round(transaction.rentalSubtotal / transaction.priceMultiplier)
@@ -247,6 +251,60 @@ function TransaksiDetailContent() {
     }
   }
 
+  async function handleShareReceiptImage() {
+    if (!tx) return;
+    setSharingImg(true);
+    setShareHint("");
+    try {
+      const { file, blob } = await generateReceiptPngFile(tx);
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.share &&
+        navigator.canShare &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          files: [file],
+          title: `Nota ${tx.invoiceCode} — ${STORE_INFO.name}`,
+        });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `Nota-${tx.invoiceCode}.png`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setShareHint(
+          `Gambar Nota-${tx.invoiceCode}.png tersimpan. Silakan kirim ke WhatsApp penyewa.`
+        );
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError") {
+        setShareHint("Gagal membagikan gambar nota. Coba tombol Unduh Gambar.");
+      }
+    } finally {
+      setSharingImg(false);
+    }
+  }
+
+  async function handleDownloadReceiptImage() {
+    if (!tx) return;
+    setSharingImg(true);
+    setShareHint("");
+    try {
+      const { blob } = await generateReceiptPngFile(tx);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Nota-${tx.invoiceCode}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setShareHint(`Gambar Nota-${tx.invoiceCode}.png berhasil diunduh.`);
+    } finally {
+      setSharingImg(false);
+    }
+  }
+
   async function submitCheckin(e: React.FormEvent) {
     e.preventDefault();
     if (!tx) return;
@@ -326,7 +384,7 @@ function TransaksiDetailContent() {
   if (loading) {
     return (
       <AppShell title="Detail Transaksi">
-        <div className="py-12 text-center text-sm text-charcoal-400">
+        <div className="py-12 text-center text-sm text-slate-400">
           Memuat detail nota...
         </div>
       </AppShell>
@@ -337,10 +395,10 @@ function TransaksiDetailContent() {
     return (
       <AppShell title="Detail Transaksi">
         <div className="py-12 text-center space-y-3">
-          <p className="text-charcoal-500">Transaksi tidak ditemukan.</p>
+          <p className="text-slate-500">Transaksi tidak ditemukan.</p>
           <Link
             href="/transaksi"
-            className="inline-flex min-h-[44px] px-4 rounded-xl bg-charcoal-900 text-white font-semibold items-center"
+            className="inline-flex min-h-[44px] px-4 rounded-xl bg-slate-900 text-white font-semibold items-center"
           >
             Kembali ke Daftar Transaksi
           </Link>
@@ -371,27 +429,38 @@ function TransaksiDetailContent() {
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/transaksi"
-            className="min-h-[44px] px-3 rounded-xl bg-white border border-charcoal-200 text-charcoal-700 font-semibold text-xs flex items-center gap-1.5"
+            className="min-h-[42px] px-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Daftar Transaksi</span>
           </Link>
-          <button
-            onClick={() => window.print()}
-            className="min-h-[44px] px-3.5 rounded-xl bg-white border border-charcoal-200 text-charcoal-700 font-semibold text-xs flex items-center gap-1.5"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Cetak / PDF Struk</span>
-          </button>
+
+          {/* Status internal hanya tampil untuk kasir/admin di luar struk customer */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-200/80 text-slate-700">
+              {STATUS_LABELS[tx.status]}
+            </span>
+            <span
+              className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                remaining === 0
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {remaining === 0
+                ? "Lunas"
+                : PAYMENT_STATUS_LABELS[tx.paymentStatus]}
+            </span>
+          </div>
         </div>
 
         {/* Banner Overdue */}
         {isOverdue && (
-          <div className="rounded-2xl bg-red-600 text-white p-4 flex items-center justify-between gap-3 shadow-md">
+          <div className="rounded-2xl bg-red-600 text-white p-4 flex items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-2.5">
-              <AlertTriangle className="w-6 h-6 shrink-0" />
+              <AlertTriangle className="w-5 h-5 shrink-0" />
               <div>
-                <p className="font-extrabold text-sm">
+                <p className="font-bold text-sm">
                   TERLAMBAT MENGEMBALIKAN ALAT
                 </p>
                 <p className="text-xs opacity-90">
@@ -402,25 +471,29 @@ function TransaksiDetailContent() {
           </div>
         )}
 
-        {/* Tombol Aksi Utama */}
+        {/* Tombol Kirim Gambar Nota & Teks WA + Aksi Operasional */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="min-h-[50px] px-4 rounded-2xl bg-[#25D366] hover:bg-[#1fb858] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm"
+          <button
+            type="button"
+            onClick={handleShareReceiptImage}
+            disabled={sharingImg}
+            className="min-h-[48px] px-4 rounded-2xl bg-[#25D366] hover:bg-[#1fb858] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
           >
-            <MessageCircle className="w-5 h-5" />
-            <span>Kirim Nota ke WA</span>
-          </a>
+            {sharingImg ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Share2 className="w-4 h-4" />
+            )}
+            <span>Kirim Gambar Nota ke WA</span>
+          </button>
 
           {tx.status === "BOOKING" && (
             <button
               onClick={() => updateStatus("SEDANG_DISEWA")}
               disabled={busy}
-              className="min-h-[50px] px-4 rounded-2xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm"
+              className="min-h-[48px] px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
             >
-              <CheckCircle2 className="w-5 h-5 text-sunset-400" />
+              <CheckCircle2 className="w-4 h-4 text-amber-400" />
               <span>Serahkan Barang (Mulai Sewa)</span>
             </button>
           )}
@@ -429,341 +502,285 @@ function TransaksiDetailContent() {
             <button
               onClick={() => openCheckinModal(tx)}
               disabled={busy}
-              className="min-h-[50px] px-4 rounded-2xl bg-sunset-500 hover:bg-sunset-600 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm"
+              className="min-h-[48px] px-4 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
             >
-              <PackageCheck className="w-5 h-5" />
+              <PackageCheck className="w-4 h-4" />
               <span>Proses Pengembalian (Check-in)</span>
             </button>
           )}
         </div>
 
-        {/* Tombol Sekunder: Pelunasan / Batal */}
-        {(remaining > 0 && tx.status !== "DIBATALKAN") ||
-        tx.status === "BOOKING" ? (
-          <div className="flex flex-wrap gap-2">
-            {remaining > 0 && (
-              <button
-                onClick={markLunas}
-                disabled={busy}
-                className="min-h-[44px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center gap-1.5"
-              >
-                <Wallet className="w-4 h-4" />
-                <span>Lunasi Sisa ({formatRupiah(remaining)})</span>
-              </button>
-            )}
-            {tx.status === "BOOKING" && (
-              <button
-                onClick={() => {
-                  if (confirm("Yakin ingin membatalkan booking ini?")) {
-                    updateStatus("DIBATALKAN");
-                  }
-                }}
-                disabled={busy}
-                className="min-h-[44px] px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold text-xs"
-              >
-                Batalkan Booking
-              </button>
-            )}
-          </div>
-        ) : null}
+        {/* Tombol Sekunder */}
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="min-h-[42px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs flex items-center gap-1.5"
+          >
+            <MessageCircle className="w-4 h-4 text-emerald-600" />
+            <span>Kirim Teks WA</span>
+          </a>
 
-        {/* TAMPILAN NOTA RESMI TKTDW ADVENTURE (Print / Screenshot Ready) */}
+          <button
+            type="button"
+            onClick={handleDownloadReceiptImage}
+            disabled={sharingImg}
+            className="min-h-[42px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs flex items-center gap-1.5"
+          >
+            <Download className="w-4 h-4" />
+            <span>Unduh Gambar (.png)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-[42px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs flex items-center gap-1.5"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Cetak / PDF</span>
+          </button>
+
+          {remaining > 0 && tx.status !== "DIBATALKAN" && (
+            <button
+              onClick={markLunas}
+              disabled={busy}
+              className="min-h-[42px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center gap-1.5"
+            >
+              <Wallet className="w-4 h-4" />
+              <span>Lunasi ({formatRupiah(remaining)})</span>
+            </button>
+          )}
+
+          {tx.status === "BOOKING" && (
+            <button
+              onClick={() => {
+                if (confirm("Yakin ingin membatalkan booking ini?")) {
+                  updateStatus("DIBATALKAN");
+                }
+              }}
+              disabled={busy}
+              className="min-h-[42px] px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold text-xs"
+            >
+              Batalkan Booking
+            </button>
+          )}
+        </div>
+
+        {shareHint && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+            {shareHint}
+          </div>
+        )}
+
+        {/* TAMPILAN NOTA CLEAN UNTUK CUSTOMER (Tanpa Badge Status Sedang Disewa / DP) */}
         <section
           id="printable-receipt"
-          className="bg-white rounded-3xl border border-charcoal-200 shadow-md max-w-xl mx-auto overflow-hidden"
+          className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_16px_rgba(15,23,42,0.05)] max-w-md mx-auto p-6 space-y-5"
         >
-          {/* Kop Nota Bergaya Outdoor Brand */}
-          <div className="bg-charcoal-900 text-white px-5 py-5 border-b-4 border-sunset-500">
-            <div className="flex items-center gap-3.5">
-              <div className="w-16 h-16 rounded-2xl bg-white p-1 shrink-0 overflow-hidden shadow">
-                <img
-                  src="/logo.jpg"
-                  alt="TKTDW Adventure"
-                  className="w-full h-full object-contain"
-                />
+          {/* Header Tengah Clean dengan Logo Tanpa Background */}
+          <div className="text-center space-y-1.5 pb-4 border-b border-slate-200">
+            <div className="w-28 h-28 mx-auto flex items-center justify-center">
+              <img
+                src="/logo.png"
+                alt="TKTDW Adventure"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900">
+              {STORE_INFO.name}
+            </h2>
+            <p className="text-xs text-slate-500">{STORE_INFO.tagline}</p>
+            <p className="text-[11px] text-slate-500 leading-relaxed max-w-xs mx-auto">
+              {STORE_INFO.address}
+            </p>
+          </div>
+
+          {/* Info Transaksi Ringkas & Rapi */}
+          <div className="space-y-1.5 text-xs pb-4 border-b border-dashed border-slate-200">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">No. Nota</span>
+              <span className="font-bold text-slate-900 font-mono">
+                {tx.invoiceCode}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">Penyewa</span>
+              <span className="font-semibold text-slate-900 text-right">
+                {tx.customer.name} ({tx.customer.whatsapp})
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">Jaminan</span>
+              <span className="font-medium text-slate-800 text-right">
+                {GUARANTEE_LABELS[tx.guaranteeType]}
+                {tx.guaranteeNote ? ` (${tx.guaranteeNote})` : ""}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">Ambil</span>
+              <span className="font-medium text-slate-800">
+                {formatDateTimeID(tx.pickupAt)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">Kembali</span>
+              <span className="font-medium text-slate-800">
+                {formatDateTimeID(tx.returnAt)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-400">Durasi Sewa</span>
+              <span className="font-semibold text-slate-900">
+                {formatDurationBadge(
+                  tx.durationHours ?? 36,
+                  tx.priceMultiplier ?? 1
+                )}
+              </span>
+            </div>
+            {tx.actualReturnAt && (
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Dikembalikan</span>
+                <span className="font-semibold text-emerald-700">
+                  {formatDateTimeID(tx.actualReturnAt)}
+                </span>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-lg font-extrabold tracking-tight text-white">
-                  {STORE_INFO.name}
-                </p>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-sunset-400">
-                  {STORE_INFO.tagline}
-                </p>
-                <p className="text-[11px] text-charcoal-300 mt-1 flex items-start gap-1 leading-snug">
-                  <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-sunset-400" />
-                  <span>{STORE_INFO.address}</span>
-                </p>
-              </div>
+            )}
+          </div>
+
+          {/* Tabel Item Bersih */}
+          <div className="space-y-2.5 pb-4 border-b border-dashed border-slate-200">
+            <div className="grid grid-cols-12 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="col-span-7">Item / Paket</span>
+              <span className="col-span-2 text-center">Qty</span>
+              <span className="col-span-3 text-right">Subtotal</span>
+            </div>
+
+            <div className="space-y-2.5">
+              {tx.bundles.map((b) => (
+                <div
+                  key={b.id}
+                  className="grid grid-cols-12 items-start text-xs gap-1"
+                >
+                  <div className="col-span-7">
+                    <p className="font-semibold text-slate-900">
+                      {b.bundleNameSnapshot}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {formatRupiah(b.dailyPriceSnapshot)}/36j ×{" "}
+                      {tx.priceMultiplier ?? 1}
+                    </p>
+                  </div>
+                  <span className="col-span-2 text-center font-medium text-slate-700">
+                    {b.qty}
+                  </span>
+                  <span className="col-span-3 text-right font-semibold text-slate-900">
+                    {formatRupiah(b.subtotal)}
+                  </span>
+                </div>
+              ))}
+
+              {standaloneItems.map((item) => {
+                const extra = [item.subCategorySnapshot, item.brandSnapshot]
+                  .filter(Boolean)
+                  .join(" • ");
+                return (
+                  <div
+                    key={item.id}
+                    className="grid grid-cols-12 items-start text-xs gap-1"
+                  >
+                    <div className="col-span-7">
+                      <p className="font-semibold text-slate-900">
+                        {item.itemNameSnapshot}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {extra ? `${extra} • ` : ""}
+                        {formatRupiah(item.dailyPriceSnapshot)}/36j ×{" "}
+                        {tx.priceMultiplier ?? 1}
+                      </p>
+                    </div>
+                    <span className="col-span-2 text-center font-medium text-slate-700">
+                      {item.qty}
+                    </span>
+                    <span className="col-span-3 text-right font-semibold text-slate-900">
+                      {formatRupiah(item.subtotal)}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          <div className="p-5 sm:p-6 space-y-5">
-            {/* Baris Invoice & Status */}
-            <div className="flex items-center justify-between gap-2 pb-4 border-b border-dashed border-charcoal-200 flex-wrap">
-              <div>
-                <p className="text-[11px] uppercase tracking-wider font-bold text-charcoal-400">
-                  Nomor Nota
-                </p>
-                <p className="text-lg font-extrabold text-charcoal-900 font-mono">
-                  {tx.invoiceCode}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold px-3 py-1 rounded-full bg-charcoal-100 text-charcoal-800">
-                  {STATUS_LABELS[tx.status]}
-                </span>
-                <span
-                  className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    remaining === 0
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-sunset-100 text-sunset-800"
-                  }`}
-                >
-                  {remaining === 0
-                    ? "LUNAS"
-                    : PAYMENT_STATUS_LABELS[tx.paymentStatus]}
-                </span>
-              </div>
+          {/* Ringkasan Biaya Clean */}
+          <div className="space-y-1.5 text-xs pb-4 border-b border-slate-200">
+            <div className="flex justify-between text-slate-500">
+              <span>Subtotal Sewa</span>
+              <span>{formatRupiah(tx.rentalSubtotal)}</span>
             </div>
-
-            {/* Data Penyewa & Jadwal */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-charcoal-50 rounded-2xl p-3.5 border border-charcoal-100">
-              <div className="space-y-1.5">
-                <div>
-                  <span className="text-charcoal-400 block">Penyewa</span>
-                  <span className="font-bold text-charcoal-900 text-sm">
-                    {tx.customer.name}
-                  </span>
-                  <span className="block text-charcoal-600">
-                    {tx.customer.whatsapp}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-charcoal-400 block">Jaminan</span>
-                  <span className="font-semibold text-charcoal-800">
-                    {GUARANTEE_LABELS[tx.guaranteeType]}
-                    {tx.guaranteeNote ? ` (${tx.guaranteeNote})` : ""}
-                  </span>
-                </div>
+            {tx.lateFee > 0 && (
+              <div className="flex justify-between text-red-600">
+                <span>Denda Keterlambatan</span>
+                <span>+{formatRupiah(tx.lateFee)}</span>
               </div>
-
-              <div className="space-y-1.5">
-                <div>
-                  <span className="text-charcoal-400 block">Ambil Alat</span>
-                  <span className="font-semibold text-charcoal-800">
-                    {formatDateTimeID(tx.pickupAt)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-charcoal-400 block">
-                    Jadwal Kembali
-                  </span>
-                  <span className="font-semibold text-charcoal-800">
-                    {formatDateTimeID(tx.returnAt)}
-                  </span>
-                </div>
-                <div>
-                  <span className="inline-block px-2 py-0.5 rounded bg-sunset-100 text-sunset-800 font-bold">
-                    {formatDurationBadge(
-                      tx.durationHours ?? 36,
-                      tx.priceMultiplier ?? 1
-                    )}
-                  </span>
-                </div>
-                {tx.actualReturnAt && (
-                  <div>
-                    <span className="text-charcoal-400 block">
-                      Dikembalikan
-                    </span>
-                    <span className="font-bold text-emerald-700">
-                      {formatDateTimeID(tx.actualReturnAt)}
-                    </span>
-                  </div>
-                )}
+            )}
+            {tx.damageFee > 0 && (
+              <div className="flex justify-between text-red-600">
+                <span>Denda Kerusakan</span>
+                <span>+{formatRupiah(tx.damageFee)}</span>
               </div>
+            )}
+            {tx.cleaningFee > 0 && (
+              <div className="flex justify-between text-amber-700">
+                <span>Biaya Cuci Kotor</span>
+                <span>+{formatRupiah(tx.cleaningFee)}</span>
+              </div>
+            )}
+            {tx.discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Diskon</span>
+                <span>-{formatRupiah(tx.discountAmount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-sm font-bold text-slate-900 pt-1.5">
+              <span>Total</span>
+              <span>{formatRupiah(tx.totalAmount)}</span>
             </div>
-
-            {/* Tabel Rincian Barang */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal-400">
-                Rincian Sewa
-              </p>
-              <div className="border border-charcoal-200 rounded-2xl overflow-hidden">
-                <table className="w-full text-xs sm:text-sm">
-                  <thead className="bg-charcoal-50 text-charcoal-500 text-[11px] uppercase">
-                    <tr>
-                      <th className="text-left py-2.5 px-3 font-bold">
-                        Alat / Paket
-                      </th>
-                      <th className="text-center py-2.5 px-2 font-bold">Qty</th>
-                      <th className="text-right py-2.5 px-3 font-bold">
-                        Subtotal
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-charcoal-100">
-                    {tx.bundles.map((b) => (
-                      <tr key={b.id}>
-                        <td className="py-2.5 px-3">
-                          <p className="font-bold text-charcoal-900">
-                            {b.bundleNameSnapshot}
-                          </p>
-                          <p className="text-[11px] text-charcoal-500">
-                            Paket @ {formatRupiah(b.dailyPriceSnapshot)}/36j ×{" "}
-                            {tx.priceMultiplier ?? 1}
-                          </p>
-                        </td>
-                        <td className="py-2.5 px-2 text-center font-bold">
-                          {b.qty}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-bold text-charcoal-900 whitespace-nowrap">
-                          {formatRupiah(b.subtotal)}
-                        </td>
-                      </tr>
-                    ))}
-                    {standaloneItems.map((item) => {
-                      const extra = [
-                        item.subCategorySnapshot,
-                        item.brandSnapshot,
-                      ]
-                        .filter(Boolean)
-                        .join(" • ");
-                      return (
-                        <tr key={item.id}>
-                          <td className="py-2.5 px-3">
-                            <p className="font-bold text-charcoal-900">
-                              {item.itemNameSnapshot}
-                            </p>
-                            <p className="text-[11px] text-charcoal-500">
-                              {extra ? `${extra} • ` : ""}
-                              {formatRupiah(item.dailyPriceSnapshot)}/36j ×{" "}
-                              {tx.priceMultiplier ?? 1}
-                            </p>
-                          </td>
-                          <td className="py-2.5 px-2 text-center font-bold">
-                            {item.qty}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-bold text-charcoal-900 whitespace-nowrap">
-                            {formatRupiah(item.subtotal)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {(tx.status === "SELESAI" || tx.bundles.length > 0) && (
-                <div className="pt-2 space-y-1">
-                  <p className="text-[11px] font-bold text-charcoal-400 uppercase">
-                    Checklist Fisik ({tx.items.length} item)
-                  </p>
-                  {tx.items.map((it) => (
-                    <div
-                      key={it.id}
-                      className="flex items-center justify-between text-xs text-charcoal-600"
-                    >
-                      <span>
-                        • {it.qty}x {it.itemNameSnapshot}
-                        {it.brandSnapshot ? ` (${it.brandSnapshot})` : ""}
-                      </span>
-                      {tx.status === "SELESAI" && (
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            it.conditionStatus === "BAIK"
-                              ? "text-emerald-700"
-                              : "text-red-600"
-                          }`}
-                        >
-                          {it.returnedQty}/{it.qty} (
-                          {CONDITION_LABELS[it.conditionStatus]})
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div className="flex justify-between text-slate-500">
+              <span>Sudah Dibayar</span>
+              <span>{formatRupiah(tx.paidAmount)}</span>
             </div>
+            {remaining > 0 && (
+              <div className="flex justify-between font-bold text-red-600 pt-0.5">
+                <span>Sisa Pembayaran</span>
+                <span>{formatRupiah(remaining)}</span>
+              </div>
+            )}
+          </div>
 
-            {/* Ringkasan Pembayaran */}
-            <div className="space-y-1.5 text-xs sm:text-sm pt-2 border-t border-dashed border-charcoal-200">
-              <div className="flex justify-between text-charcoal-600">
-                <span>Subtotal Sewa</span>
-                <span className="font-semibold">
-                  {formatRupiah(tx.rentalSubtotal)}
-                </span>
-              </div>
-              {tx.lateFee > 0 && (
-                <div className="flex justify-between text-red-600">
-                  <span>Denda Keterlambatan</span>
-                  <span>+{formatRupiah(tx.lateFee)}</span>
-                </div>
-              )}
-              {tx.damageFee > 0 && (
-                <div className="flex justify-between text-red-600">
-                  <span>Denda Kerusakan</span>
-                  <span>+{formatRupiah(tx.damageFee)}</span>
-                </div>
-              )}
-              {tx.cleaningFee > 0 && (
-                <div className="flex justify-between text-sunset-700">
-                  <span>Biaya Cuci Kotor</span>
-                  <span>+{formatRupiah(tx.cleaningFee)}</span>
-                </div>
-              )}
-              {tx.discountAmount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Diskon</span>
-                  <span>-{formatRupiah(tx.discountAmount)}</span>
-                </div>
-              )}
-
-              <div className="flex justify-between text-base font-extrabold text-charcoal-900 pt-2 border-t border-charcoal-200">
-                <span>Total Tagihan</span>
-                <span>{formatRupiah(tx.totalAmount)}</span>
-              </div>
-              <div className="flex justify-between text-charcoal-600">
-                <span>Sudah Dibayar</span>
-                <span className="font-semibold">
-                  {formatRupiah(tx.paidAmount)}
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-sm font-extrabold pt-2 px-3 py-2 rounded-xl bg-charcoal-50 border border-charcoal-200">
-                <span>Sisa Tagihan</span>
-                <span
-                  className={
-                    remaining === 0 ? "text-emerald-700" : "text-red-600"
-                  }
-                >
-                  {remaining === 0 ? "LUNAS (Rp 0)" : formatRupiah(remaining)}
-                </span>
-              </div>
-            </div>
+          {/* Status Akhir Bersih di Tengah (ala struk thermal modern) */}
+          <div className="text-center space-y-2">
+            <p
+              className={`text-base font-extrabold tracking-wide ${
+                remaining === 0 ? "text-emerald-700" : "text-amber-600"
+              }`}
+            >
+              {remaining === 0
+                ? "LUNAS"
+                : `DP / SISA ${formatRupiah(remaining)}`}
+            </p>
 
             {(tx.notes || tx.returnNotes) && (
-              <div className="rounded-xl bg-sunset-50 border border-sunset-200 p-3 text-xs text-charcoal-700 space-y-1">
-                {tx.notes && (
-                  <p>
-                    <span className="font-bold">Catatan:</span> {tx.notes}
-                  </p>
-                )}
-                {tx.returnNotes && (
-                  <p>
-                    <span className="font-bold">Catatan Kembali:</span>{" "}
-                    {tx.returnNotes}
-                  </p>
-                )}
+              <div className="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2.5 text-left space-y-0.5">
+                {tx.notes && <p>Catatan: {tx.notes}</p>}
+                {tx.returnNotes && <p>Kembali: {tx.returnNotes}</p>}
               </div>
             )}
 
-            <div className="text-center pt-2 border-t border-dashed border-charcoal-200 text-[11px] text-charcoal-400 leading-relaxed">
-              Terima kasih telah mempercayakan perlengkapan outdoor Anda pada{" "}
-              <span className="font-bold text-charcoal-600">
-                {STORE_INFO.name}
-              </span>
-              . Mohon cek kelengkapan alat saat pengambilan &amp; konfirmasi
-              admin jika ada perpanjangan waktu sewa.
-            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
+              Terima kasih telah menyewa di {STORE_INFO.name}. Mohon jaga
+              kelengkapan alat &amp; konfirmasi admin jika memperpanjang waktu
+              sewa.
+            </p>
           </div>
         </section>
       </div>
@@ -772,33 +789,33 @@ function TransaksiDetailContent() {
       {checkinOpen && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-h-[92vh] overflow-y-auto space-y-4">
-            <div className="flex items-center justify-between border-b border-charcoal-100 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h2 className="text-lg font-extrabold text-charcoal-900">
+                <h2 className="text-lg font-extrabold text-slate-900">
                   Proses Pengembalian (Check-in)
                 </h2>
-                <p className="text-xs text-charcoal-500">
+                <p className="text-xs text-slate-500">
                   {tx.invoiceCode} • {tx.customer.name}
                 </p>
               </div>
               <button
                 onClick={() => setCheckinOpen(false)}
-                className="min-h-[44px] min-w-[44px] rounded-xl bg-charcoal-100 flex items-center justify-center"
+                className="min-h-[44px] min-w-[44px] rounded-xl bg-slate-100 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={submitCheckin} className="space-y-4">
-              <div className="rounded-2xl bg-charcoal-50 border border-charcoal-200 p-3.5 space-y-2">
-                <label className="block text-xs font-bold text-charcoal-700">
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
                   Waktu Aktual Pengembalian
                 </label>
                 <input
                   type="datetime-local"
                   value={actualReturnAt}
                   onChange={(e) => handleActualReturnChange(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-xl border border-charcoal-300 bg-white"
+                  className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white"
                 />
                 {overdueDiffHours > 2 ? (
                   <p className="text-xs font-bold text-red-600">
@@ -815,13 +832,13 @@ function TransaksiDetailContent() {
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal-500">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Checklist Kelengkapan &amp; Kondisi Alat
                 </h3>
                 {itemDrafts.map((draft, idx) => (
                   <div
                     key={draft.transactionItemId}
-                    className="rounded-2xl border border-charcoal-200 p-3.5 space-y-2.5"
+                    className="rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -834,12 +851,12 @@ function TransaksiDetailContent() {
                           };
                           setItemDrafts(next);
                         }}
-                        className="flex items-center gap-2.5 text-left font-bold text-sm text-charcoal-900 min-h-[40px]"
+                        className="flex items-center gap-2.5 text-left font-bold text-sm text-slate-900 min-h-[40px]"
                       >
                         {draft.isCheckedIn ? (
-                          <CheckSquare className="w-5 h-5 text-sunset-600 shrink-0" />
+                          <CheckSquare className="w-5 h-5 text-amber-600 shrink-0" />
                         ) : (
-                          <Square className="w-5 h-5 text-charcoal-400 shrink-0" />
+                          <Square className="w-5 h-5 text-slate-400 shrink-0" />
                         )}
                         <span>
                           {draft.qty}x {draft.itemName}
@@ -864,7 +881,7 @@ function TransaksiDetailContent() {
                             };
                             setItemDrafts(next);
                           }}
-                          className="w-14 min-h-[38px] text-center rounded-lg border border-charcoal-300 font-bold"
+                          className="w-14 min-h-[38px] text-center rounded-lg border border-slate-300 font-bold"
                         />
                       </div>
                     </div>
@@ -883,7 +900,7 @@ function TransaksiDetailContent() {
                           };
                           setItemDrafts(next);
                         }}
-                        className="min-h-[42px] px-3 rounded-xl border border-charcoal-300 bg-white text-xs font-semibold"
+                        className="min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
                       >
                         {(Object.keys(CONDITION_LABELS) as ReturnCondition[]).map(
                           (c) => (
@@ -906,13 +923,13 @@ function TransaksiDetailContent() {
                           setItemDrafts(next);
                         }}
                         placeholder="Catatan kondisi (misal: frame patah)"
-                        className="min-h-[42px] px-3 rounded-xl border border-charcoal-200 text-xs"
+                        className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-xs"
                       />
                     </div>
 
                     {(draft.conditionStatus === "RUSAK" ||
                       draft.conditionStatus === "KOTOR") && (
-                      <label className="flex items-center gap-2 text-xs text-sunset-900 bg-sunset-50 p-2 rounded-xl border border-sunset-200 cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-amber-900 bg-amber-50 p-2 rounded-xl border border-amber-200 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={draft.moveDamagedToMaintenance}
@@ -924,7 +941,7 @@ function TransaksiDetailContent() {
                             };
                             setItemDrafts(next);
                           }}
-                          className="w-4 h-4 accent-sunset-600"
+                          className="w-4 h-4 accent-amber-600"
                         />
                         <span>
                           Pindahkan {draft.damagedUnitsCount} unit ke stok
@@ -936,14 +953,14 @@ function TransaksiDetailContent() {
                 ))}
               </div>
 
-              <div className="rounded-2xl bg-charcoal-50 border border-charcoal-200 p-4 space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal-600">
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
                   Kalkulator Denda &amp; Pelunasan Akhir
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-charcoal-600 mb-1">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Denda Telat (Rp)
                     </label>
                     <input
@@ -951,11 +968,11 @@ function TransaksiDetailContent() {
                       min={0}
                       value={lateFee}
                       onChange={(e) => setLateFee(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-charcoal-300 bg-white font-bold"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-bold"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-charcoal-600 mb-1">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Denda Kerusakan (Rp)
                     </label>
                     <input
@@ -963,11 +980,11 @@ function TransaksiDetailContent() {
                       min={0}
                       value={damageFee}
                       onChange={(e) => setDamageFee(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-charcoal-300 bg-white font-bold"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-bold"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-charcoal-600 mb-1">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Biaya Cuci Kotor (Rp)
                     </label>
                     <input
@@ -975,14 +992,14 @@ function TransaksiDetailContent() {
                       min={0}
                       value={cleaningFee}
                       onChange={(e) => setCleaningFee(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-charcoal-300 bg-white font-bold"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-bold"
                     />
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-charcoal-200 space-y-1 text-xs sm:text-sm">
+                <div className="pt-2 border-t border-slate-200 space-y-1 text-xs sm:text-sm">
                   <div className="flex justify-between">
-                    <span className="text-charcoal-600">
+                    <span className="text-slate-600">
                       Sisa Tagihan Sewa Awal
                     </span>
                     <span className="font-semibold">
@@ -992,16 +1009,16 @@ function TransaksiDetailContent() {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-charcoal-600">
+                    <span className="text-slate-600">
                       Total Denda Tambahan
                     </span>
                     <span className="font-semibold text-red-600">
                       +{formatRupiah(totalCheckinFines)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-base font-extrabold text-charcoal-900 pt-1">
+                  <div className="flex justify-between text-base font-extrabold text-slate-900 pt-1">
                     <span>Kurang Bayar Akhir</span>
-                    <span className="text-sunset-600">
+                    <span className="text-amber-600">
                       {formatRupiah(checkinRemainingDue)}
                     </span>
                   </div>
@@ -1009,7 +1026,7 @@ function TransaksiDetailContent() {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-charcoal-600">
+                    <label className="text-xs font-semibold text-slate-600">
                       Nominal Pelunasan Diterima Sekarang (Rp)
                     </label>
                     <button
@@ -1017,7 +1034,7 @@ function TransaksiDetailContent() {
                       onClick={() =>
                         setAdditionalPaid(String(checkinRemainingDue))
                       }
-                      className="text-xs font-bold text-sunset-600"
+                      className="text-xs font-bold text-amber-600"
                     >
                       Isi Bayar Pas ({formatRupiah(checkinRemainingDue)})
                     </button>
@@ -1027,12 +1044,12 @@ function TransaksiDetailContent() {
                     min={0}
                     value={additionalPaid}
                     onChange={(e) => setAdditionalPaid(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-charcoal-300 bg-white font-extrabold"
+                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 bg-white font-extrabold"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-charcoal-600 mb-1">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
                     Catatan Pengembalian / Toleransi (Opsional)
                   </label>
                   <input
@@ -1040,7 +1057,7 @@ function TransaksiDetailContent() {
                     value={returnNotes}
                     onChange={(e) => setReturnNotes(e.target.value)}
                     placeholder="Jaminan KTP sudah dikembalikan, bebas denda telat"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-charcoal-300 bg-white"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white"
                   />
                 </div>
               </div>
@@ -1048,7 +1065,7 @@ function TransaksiDetailContent() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[52px] rounded-xl bg-charcoal-900 hover:bg-charcoal-800 text-white font-extrabold text-base shadow-sm"
+                className="w-full min-h-[52px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-base shadow-sm"
               >
                 {busy
                   ? "Menyimpan Pengembalian..."
@@ -1067,7 +1084,7 @@ export default function TransaksiDetailPage() {
     <Suspense
       fallback={
         <AppShell title="Detail Transaksi">
-          <div className="py-12 text-center text-sm text-charcoal-400">
+          <div className="py-12 text-center text-sm text-slate-400">
             Memuat detail nota...
           </div>
         </AppShell>

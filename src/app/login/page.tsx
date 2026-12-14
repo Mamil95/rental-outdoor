@@ -36,16 +36,42 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f6f8] flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl shadow-[0_4px_24px_rgba(15,23,42,0.06)] border border-slate-200/80 p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col items-center text-center space-y-2.5">
-          <div className="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-200/80 p-1 overflow-hidden">
-            <img
-              src="/logo.jpg"
-              alt="Logo TKTDW Adventure"
-              className="w-full h-full object-contain rounded-xl"
-            />
-          </div>
+    <div className="min-h-screen relative overflow-hidden bg-gradient-to-b from-charcoal-900 via-charcoal-950 to-black flex flex-col items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {/* Nuansa cahaya matahari terbit di balik gunung */}
+      <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[520px] rounded-full bg-sunset-500/20 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-16 right-1/4 w-72 h-72 rounded-full bg-amber-400/10 blur-3xl" />
+
+      {/* Siluet Pegunungan & Hutan Pinus */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 1440 360"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-56 sm:h-72 text-charcoal-900/90"
+      >
+        {/* Gunung Lapisan Belakang */}
+        <path
+          fill="rgba(255, 255, 255, 0.04)"
+          d="M0,360 L0,250 L180,155 L340,225 L540,105 L760,215 L960,120 L1180,220 L1330,145 L1440,205 L1440,360 Z"
+        />
+        {/* Gunung Lapisan Tengah */}
+        <path
+          fill="rgba(240, 138, 36, 0.08)"
+          d="M0,360 L0,285 L220,185 L430,265 L670,145 L890,255 L1120,165 L1310,250 L1440,195 L1440,360 Z"
+        />
+        {/* Gunung Lapisan Depan */}
+        <path
+          fill="rgba(18, 18, 21, 0.92)"
+          d="M0,360 L0,305 L160,235 L360,300 L600,210 L820,295 L1040,220 L1260,295 L1440,245 L1440,360 Z"
+        />
+      </svg>
+
+      <div className="relative z-10 w-full max-w-sm bg-white/95 backdrop-blur-md rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.45)] border border-white/20 p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col items-center text-center space-y-2">
+          <img
+            src="/logo.png"
+            alt="Logo TKTDW Adventure"
+            className="w-28 h-28 object-contain"
+          />
           <div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
               TKTDW ADVENTURE
