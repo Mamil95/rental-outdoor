@@ -8,6 +8,11 @@ export const EXPENSE_CATEGORIES = [
   "Lainnya",
 ] as const;
 
+export const EXPENSE_PAYMENT_METHODS = [
+  "Tunai (Kasir)",
+  "Transfer / QRIS",
+] as const;
+
 export const MONTH_NAMES_ID = [
   "Januari",
   "Februari",

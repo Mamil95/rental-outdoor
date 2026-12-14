@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   GuaranteeType,
+  ItemPricingType,
   PaymentStatus,
   TransactionStatus,
 } from "@prisma/client";
@@ -260,13 +261,18 @@ export async function POST(request: NextRequest) {
     const standaloneItemsData = cartItems.map((ci) => {
       const item = dbItemMap.get(ci.itemId)!;
       const qty = Math.round(ci.qty);
-      const subtotal = Math.round(item.dailyPrice * qty * priceMultiplier);
+      const effectiveMultiplier =
+        item.pricingType === ItemPricingType.RENTAL_DURATION
+          ? priceMultiplier
+          : 1;
+      const subtotal = Math.round(item.dailyPrice * qty * effectiveMultiplier);
       rentalSubtotal += subtotal;
       return {
         itemId: item.id,
         itemNameSnapshot: item.name,
         subCategorySnapshot: item.subCategory,
         brandSnapshot: item.brand,
+        pricingTypeSnapshot: item.pricingType,
         dailyPriceSnapshot: item.dailyPrice,
         qty,
         subtotal,
@@ -357,6 +363,7 @@ export async function POST(request: NextRequest) {
               itemNameSnapshot: bi.item.name,
               subCategorySnapshot: bi.item.subCategory,
               brandSnapshot: bi.item.brand,
+              pricingTypeSnapshot: bi.item.pricingType,
               dailyPriceSnapshot: bi.item.dailyPrice,
               qty: bi.qty * bd.qty,
               subtotal: 0,

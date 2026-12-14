@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth";
-import { getWibMonthRange, parseWibDateInput } from "@/lib/reports";
+import {
+  EXPENSE_PAYMENT_METHODS,
+  getWibMonthRange,
+  parseWibDateInput,
+} from "@/lib/reports";
 
 export async function GET(request: NextRequest) {
   const { errorResponse } = await requireApiSession();
@@ -34,6 +38,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsedDate = parseWibDateInput(String(body?.expenseDate ?? ""));
     const category = String(body?.category ?? "").trim();
+    const paymentMethodRaw = String(body?.paymentMethod ?? "").trim();
+    const paymentMethod = EXPENSE_PAYMENT_METHODS.includes(
+      paymentMethodRaw as (typeof EXPENSE_PAYMENT_METHODS)[number]
+    )
+      ? paymentMethodRaw
+      : EXPENSE_PAYMENT_METHODS[0];
     const description = String(body?.description ?? "").trim();
     const amount = Math.round(Number(body?.amount ?? 0));
 
@@ -60,6 +70,7 @@ export async function POST(request: NextRequest) {
       data: {
         expenseDate: parsedDate,
         category,
+        paymentMethod,
         description,
         amount,
         createdById: session.userId,

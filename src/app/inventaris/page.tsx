@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { formatRupiah } from "@/lib/format";
+import type { ItemPricingType } from "@prisma/client";
 import {
   Plus,
   Search,
@@ -33,9 +34,11 @@ interface InventoryItem {
   categoryName: string;
   subCategory: string | null;
   brand: string | null;
+  pricingType: ItemPricingType;
   dailyPrice: number;
   totalStock: number;
-  maintenanceStock: number;
+  dirtyStock: number;
+  damagedStock: number;
   rentedStock: number;
   readyStock: number;
   description: string | null;
@@ -57,7 +60,8 @@ interface BundleRecord {
       subCategory?: string | null;
       dailyPrice: number;
       totalStock: number;
-      maintenanceStock: number;
+      dirtyStock: number;
+      damagedStock: number;
     };
   }>;
 }
@@ -71,6 +75,9 @@ export default function InventarisPage() {
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<string>("ALL");
   const [subCatFilter, setSubCatFilter] = useState<string>("ALL");
+  const [stockFilter, setStockFilter] = useState<"ALL" | "DIRTY" | "DAMAGED">(
+    "ALL"
+  );
 
   // Modal Tambah / Kelola Kategori
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -86,9 +93,11 @@ export default function InventarisPage() {
     categoryId: "",
     subCategory: "",
     brand: "",
+    pricingType: "RENTAL_DURATION" as ItemPricingType,
     dailyPrice: "35000",
     totalStock: "5",
-    maintenanceStock: "0",
+    dirtyStock: "0",
+    damagedStock: "0",
     description: "",
   });
 
@@ -137,6 +146,11 @@ export default function InventarisPage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== "undefined") {
+      const f = new URLSearchParams(window.location.search).get("filter");
+      if (f === "dirty") setStockFilter("DIRTY");
+      else if (f === "damaged") setStockFilter("DAMAGED");
+    }
   }, [loadData]);
 
   // Sub-kategori unik yang tersedia pada kategori aktif
@@ -211,9 +225,11 @@ export default function InventarisPage() {
         catFilter !== "ALL" ? catFilter : categories[0]?.id ?? "",
       subCategory: subCatFilter !== "ALL" ? subCatFilter : "",
       brand: "",
+      pricingType: "RENTAL_DURATION",
       dailyPrice: "35000",
       totalStock: "5",
-      maintenanceStock: "0",
+      dirtyStock: "0",
+      damagedStock: "0",
       description: "",
     });
     setItemModalOpen(true);
@@ -228,9 +244,11 @@ export default function InventarisPage() {
       categoryId: item.categoryId,
       subCategory: item.subCategory ?? "",
       brand: item.brand ?? "",
+      pricingType: item.pricingType ?? "RENTAL_DURATION",
       dailyPrice: String(item.dailyPrice),
       totalStock: String(item.totalStock),
-      maintenanceStock: String(item.maintenanceStock),
+      dirtyStock: String(item.dirtyStock),
+      damagedStock: String(item.damagedStock),
       description: item.description ?? "",
     });
     setItemModalOpen(true);
@@ -247,9 +265,11 @@ export default function InventarisPage() {
         categoryId: itemForm.categoryId,
         subCategory: itemForm.subCategory.trim() || null,
         brand: itemForm.brand.trim() || null,
+        pricingType: itemForm.pricingType,
         dailyPrice: Number(itemForm.dailyPrice),
         totalStock: Number(itemForm.totalStock),
-        maintenanceStock: Number(itemForm.maintenanceStock),
+        dirtyStock: Number(itemForm.dirtyStock),
+        damagedStock: Number(itemForm.damagedStock),
         description: itemForm.description || null,
       };
       const res = await fetch(
@@ -272,16 +292,34 @@ export default function InventarisPage() {
     }
   }
 
-  async function adjustMaintenance(item: InventoryItem, delta: number) {
-    const nextMaint = Math.max(
+  async function updateStockCondition(
+    item: InventoryItem,
+    patch: { dirtyStock?: number; damagedStock?: number }
+  ) {
+    const nextDirty = Math.max(
       0,
-      Math.min(item.totalStock, item.maintenanceStock + delta)
+      Math.min(
+        item.totalStock - (patch.damagedStock ?? item.damagedStock),
+        patch.dirtyStock ?? item.dirtyStock
+      )
     );
-    if (nextMaint === item.maintenanceStock) return;
+    const nextDamaged = Math.max(
+      0,
+      Math.min(
+        item.totalStock - nextDirty,
+        patch.damagedStock ?? item.damagedStock
+      )
+    );
+    if (nextDirty === item.dirtyStock && nextDamaged === item.damagedStock) {
+      return;
+    }
     const res = await fetch(`/api/items/${item.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ maintenanceStock: nextMaint }),
+      body: JSON.stringify({
+        dirtyStock: nextDirty,
+        damagedStock: nextDamaged,
+      }),
     });
     if (res.ok) {
       await loadData();
@@ -362,10 +400,17 @@ export default function InventarisPage() {
     }
   }
 
+  const dirtyItemsCount = items.filter((i) => i.dirtyStock > 0).length;
+  const damagedItemsCount = items.filter((i) => i.damagedStock > 0).length;
+
   const filteredItems = items.filter((item) => {
     const matchCat = catFilter === "ALL" || item.categoryId === catFilter;
     const matchSub =
       subCatFilter === "ALL" || item.subCategory === subCatFilter;
+    const matchStock =
+      stockFilter === "ALL" ||
+      (stockFilter === "DIRTY" && item.dirtyStock > 0) ||
+      (stockFilter === "DAMAGED" && item.damagedStock > 0);
     const q = search.trim().toLowerCase();
     const matchSearch =
       !q ||
@@ -373,7 +418,7 @@ export default function InventarisPage() {
       (item.brand && item.brand.toLowerCase().includes(q)) ||
       (item.subCategory && item.subCategory.toLowerCase().includes(q)) ||
       (item.sku && item.sku.toLowerCase().includes(q));
-    return matchCat && matchSub && matchSearch;
+    return matchCat && matchSub && matchStock && matchSearch;
   });
 
   const normalPriceOfDraftBundle = bundleForm.items.reduce((sum, entry) => {
@@ -518,6 +563,40 @@ export default function InventarisPage() {
                   ))}
                 </div>
               )}
+
+              {/* Filter Cepat Kondisi Stok (Belum Dicuci / Rusak) */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                <button
+                  onClick={() => setStockFilter("ALL")}
+                  className={`min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap border ${
+                    stockFilter === "ALL"
+                      ? "bg-charcoal-900 text-white border-charcoal-900"
+                      : "bg-white text-charcoal-600 border-charcoal-200"
+                  }`}
+                >
+                  Semua Kondisi
+                </button>
+                <button
+                  onClick={() => setStockFilter("DIRTY")}
+                  className={`min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap border ${
+                    stockFilter === "DIRTY"
+                      ? "bg-amber-500 text-white border-amber-500"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
+                  }`}
+                >
+                  Belum Dicuci ({dirtyItemsCount})
+                </button>
+                <button
+                  onClick={() => setStockFilter("DAMAGED")}
+                  className={`min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap border ${
+                    stockFilter === "DAMAGED"
+                      ? "bg-red-600 text-white border-red-600"
+                      : "bg-red-50 text-red-700 border-red-200"
+                  }`}
+                >
+                  Rusak ({damagedItemsCount})
+                </button>
+              </div>
             </div>
 
             {/* Item Cards */}
@@ -553,6 +632,16 @@ export default function InventarisPage() {
                               {item.brand}
                             </span>
                           )}
+                          {item.pricingType === "RENTAL_FLAT" && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
+                              Sewa Flat
+                            </span>
+                          )}
+                          {item.pricingType === "SALE" && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Barang Jual
+                            </span>
+                          )}
                           {item.sku && (
                             <span className="text-[11px] font-mono text-charcoal-400">
                               {item.sku}
@@ -565,8 +654,11 @@ export default function InventarisPage() {
                         <p className="text-sm font-extrabold text-sunset-600">
                           {formatRupiah(item.dailyPrice)}
                           <span className="text-xs font-medium text-charcoal-500">
-                            {" "}
-                            / 36 jam (1,5 hari)
+                            {item.pricingType === "SALE"
+                              ? " / pcs (beli)"
+                              : item.pricingType === "RENTAL_FLAT"
+                              ? " / transaksi (flat)"
+                              : " / 36 jam (1,5 hari)"}
                           </span>
                         </p>
                       </div>
@@ -590,57 +682,149 @@ export default function InventarisPage() {
                     </div>
 
                     {/* Status Stok Grid */}
-                    <div className="grid grid-cols-4 gap-2 text-center">
-                      <div className="rounded-xl bg-charcoal-50 border border-charcoal-200 py-2">
-                        <p className="text-sm font-extrabold text-charcoal-900">
-                          {item.totalStock}
-                        </p>
-                        <p className="text-[11px] text-charcoal-500">Total</p>
+                    {item.pricingType === "SALE" ? (
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-xl bg-charcoal-50 border border-charcoal-200 py-2">
+                          <p className="text-sm font-extrabold text-charcoal-900">
+                            {item.totalStock}
+                          </p>
+                          <p className="text-[11px] text-charcoal-500">Total</p>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-2">
+                          <p className="text-sm font-extrabold text-emerald-700">
+                            {item.readyStock}
+                          </p>
+                          <p className="text-[11px] text-emerald-700">
+                            Siap Jual
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-red-50 border border-red-200 py-2">
+                          <p className="text-sm font-extrabold text-red-700">
+                            {item.damagedStock}
+                          </p>
+                          <p className="text-[11px] text-red-700">Rusak</p>
+                        </div>
                       </div>
-                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-2">
-                        <p className="text-sm font-extrabold text-emerald-700">
-                          {item.readyStock}
-                        </p>
-                        <p className="text-[11px] text-emerald-700">Ready</p>
+                    ) : (
+                      <div className="grid grid-cols-5 gap-1.5 text-center">
+                        <div className="rounded-xl bg-charcoal-50 border border-charcoal-200 py-2">
+                          <p className="text-sm font-extrabold text-charcoal-900">
+                            {item.totalStock}
+                          </p>
+                          <p className="text-[10px] text-charcoal-500">Total</p>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-2">
+                          <p className="text-sm font-extrabold text-emerald-700">
+                            {item.readyStock}
+                          </p>
+                          <p className="text-[10px] text-emerald-700">Ready</p>
+                        </div>
+                        <div className="rounded-xl bg-blue-50 border border-blue-200 py-2">
+                          <p className="text-sm font-extrabold text-blue-700">
+                            {item.rentedStock}
+                          </p>
+                          <p className="text-[10px] text-blue-700">Disewa</p>
+                        </div>
+                        <div className="rounded-xl bg-amber-50 border border-amber-200 py-2">
+                          <p className="text-sm font-extrabold text-amber-700">
+                            {item.dirtyStock}
+                          </p>
+                          <p className="text-[10px] text-amber-700">Blm Cuci</p>
+                        </div>
+                        <div className="rounded-xl bg-red-50 border border-red-200 py-2">
+                          <p className="text-sm font-extrabold text-red-700">
+                            {item.damagedStock}
+                          </p>
+                          <p className="text-[10px] text-red-700">Rusak</p>
+                        </div>
                       </div>
-                      <div className="rounded-xl bg-blue-50 border border-blue-200 py-2">
-                        <p className="text-sm font-extrabold text-blue-700">
-                          {item.rentedStock}
-                        </p>
-                        <p className="text-[11px] text-blue-700">Disewa</p>
-                      </div>
-                      <div className="rounded-xl bg-sunset-50 border border-sunset-200 py-2">
-                        <p className="text-sm font-extrabold text-sunset-700">
-                          {item.maintenanceStock}
-                        </p>
-                        <p className="text-[11px] text-sunset-700">Maint.</p>
-                      </div>
-                    </div>
+                    )}
 
-                    {/* Quick Adjust Maintenance */}
-                    <div className="pt-2 border-t border-charcoal-100 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-xs text-charcoal-600 font-medium">
-                        <Wrench className="w-4 h-4 text-sunset-600" />
-                        <span>Cuci / Rusak / Maint:</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => adjustMaintenance(item, -1)}
-                          disabled={item.maintenanceStock <= 0}
-                          className="min-h-[44px] min-w-[44px] rounded-xl bg-charcoal-100 hover:bg-charcoal-200 disabled:opacity-40 flex items-center justify-center"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="w-7 text-center font-bold text-sm">
-                          {item.maintenanceStock}
-                        </span>
-                        <button
-                          onClick={() => adjustMaintenance(item, 1)}
-                          disabled={item.maintenanceStock >= item.totalStock}
-                          className="min-h-[44px] min-w-[44px] rounded-xl bg-sunset-100 hover:bg-sunset-200 text-sunset-900 disabled:opacity-40 flex items-center justify-center"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
+                    {/* Quick Adjust Belum Dicuci & Rusak */}
+                    <div className="pt-2 border-t border-charcoal-100 space-y-2">
+                      {item.pricingType !== "SALE" && (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs text-amber-800 font-semibold">
+                            <span>Belum Dicuci:</span>
+                            {item.dirtyStock > 0 && (
+                              <button
+                                onClick={() =>
+                                  updateStockCondition(item, { dirtyStock: 0 })
+                                }
+                                className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                              >
+                                ✓ Beres Cuci
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() =>
+                                updateStockCondition(item, {
+                                  dirtyStock: item.dirtyStock - 1,
+                                })
+                              }
+                              disabled={item.dirtyStock <= 0}
+                              className="min-h-[40px] min-w-[40px] rounded-xl bg-charcoal-100 hover:bg-charcoal-200 disabled:opacity-40 flex items-center justify-center"
+                            >
+                              <Minus className="w-4 h-4" />
+                            </button>
+                            <span className="w-6 text-center font-bold text-sm">
+                              {item.dirtyStock}
+                            </span>
+                            <button
+                              onClick={() =>
+                                updateStockCondition(item, {
+                                  dirtyStock: item.dirtyStock + 1,
+                                })
+                              }
+                              disabled={
+                                item.dirtyStock + item.damagedStock >=
+                                item.totalStock
+                              }
+                              className="min-h-[40px] min-w-[40px] rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 disabled:opacity-40 flex items-center justify-center"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs text-red-700 font-semibold">
+                          <Wrench className="w-3.5 h-3.5" />
+                          <span>Rusak / Perbaikan:</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() =>
+                              updateStockCondition(item, {
+                                damagedStock: item.damagedStock - 1,
+                              })
+                            }
+                            disabled={item.damagedStock <= 0}
+                            className="min-h-[40px] min-w-[40px] rounded-xl bg-charcoal-100 hover:bg-charcoal-200 disabled:opacity-40 flex items-center justify-center"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <span className="w-6 text-center font-bold text-sm">
+                            {item.damagedStock}
+                          </span>
+                          <button
+                            onClick={() =>
+                              updateStockCondition(item, {
+                                damagedStock: item.damagedStock + 1,
+                              })
+                            }
+                            disabled={
+                              item.dirtyStock + item.damagedStock >=
+                              item.totalStock
+                            }
+                            className="min-h-[40px] min-w-[40px] rounded-xl bg-red-100 hover:bg-red-200 text-red-900 disabled:opacity-40 flex items-center justify-center"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -722,7 +906,9 @@ export default function InventarisPage() {
                             Ready max{" "}
                             {Math.max(
                               0,
-                              bi.item.totalStock - bi.item.maintenanceStock
+                              bi.item.totalStock -
+                                bi.item.dirtyStock -
+                                bi.item.damagedStock
                             )}
                           </span>
                         </div>
@@ -932,8 +1118,49 @@ export default function InventarisPage() {
               </div>
 
               <div>
+                <label className="block text-xs font-semibold text-charcoal-600 mb-1.5">
+                  Tipe Tarif &amp; Stok *
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { key: "RENTAL_DURATION", label: "Sewa 36 Jam" },
+                      { key: "RENTAL_FLAT", label: "Sewa Flat" },
+                      { key: "SALE", label: "Barang Jual" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() =>
+                        setItemForm({ ...itemForm, pricingType: opt.key })
+                      }
+                      className={`min-h-[42px] px-2 rounded-xl text-xs font-bold border transition ${
+                        itemForm.pricingType === opt.key
+                          ? "bg-charcoal-900 text-white border-charcoal-900"
+                          : "bg-charcoal-50 text-charcoal-700 border-charcoal-200"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-charcoal-500 mt-1">
+                  {itemForm.pricingType === "RENTAL_DURATION"
+                    ? "Tarif naik +50% tiap kelipatan 36 jam. Alat kembali saat check-in."
+                    : itemForm.pricingType === "RENTAL_FLAT"
+                    ? "Tarif tetap 1x walau sewa > 36 jam (misal Sewa Gas). Barang tetap kembali."
+                    : "Beli putus / refill tukar kaleng (Emergency Blanket, Mantol, Baterai, Refill Gas). Stok langsung berkurang permanen & tidak kembali."}
+                </p>
+              </div>
+
+              <div>
                 <label className="block text-xs font-semibold text-charcoal-600 mb-1">
-                  Harga Sewa Dasar per 36 Jam / 1,5 Hari (Rp) *
+                  {itemForm.pricingType === "SALE"
+                    ? "Harga Jual Satuan (Rp) *"
+                    : itemForm.pricingType === "RENTAL_FLAT"
+                    ? "Harga Sewa Flat per Transaksi (Rp) *"
+                    : "Harga Sewa Dasar per 36 Jam / 1,5 Hari (Rp) *"}
                 </label>
                 <input
                   type="number"
@@ -945,15 +1172,17 @@ export default function InventarisPage() {
                   }
                   className="w-full min-h-[46px] px-3.5 rounded-xl border border-charcoal-300 font-bold"
                 />
-                <p className="text-[11px] text-charcoal-400 mt-1">
-                  Otomatis +50% per kelipatan 36 jam berikutnya di kasir.
-                </p>
+                {itemForm.pricingType === "RENTAL_DURATION" && (
+                  <p className="text-[11px] text-charcoal-400 mt-1">
+                    Otomatis +50% per kelipatan 36 jam berikutnya di kasir.
+                  </p>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-charcoal-600 mb-1">
-                    Total Stok Fisik *
+                    Total Stok *
                   </label>
                   <input
                     type="number"
@@ -963,25 +1192,40 @@ export default function InventarisPage() {
                     onChange={(e) =>
                       setItemForm({ ...itemForm, totalStock: e.target.value })
                     }
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-charcoal-300"
+                    className="w-full min-h-[46px] px-3 rounded-xl border border-charcoal-300"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-charcoal-600 mb-1">
-                    Maintenance / Rusak
+                  <label className="block text-xs font-semibold text-amber-800 mb-1">
+                    Belum Cuci
                   </label>
                   <input
                     type="number"
                     min={0}
                     required
-                    value={itemForm.maintenanceStock}
+                    value={itemForm.dirtyStock}
+                    onChange={(e) =>
+                      setItemForm({ ...itemForm, dirtyStock: e.target.value })
+                    }
+                    className="w-full min-h-[46px] px-3 rounded-xl border border-amber-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-red-700 mb-1">
+                    Rusak
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={itemForm.damagedStock}
                     onChange={(e) =>
                       setItemForm({
                         ...itemForm,
-                        maintenanceStock: e.target.value,
+                        damagedStock: e.target.value,
                       })
                     }
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-charcoal-300"
+                    className="w-full min-h-[46px] px-3 rounded-xl border border-red-300"
                   />
                 </div>
               </div>

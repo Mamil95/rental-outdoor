@@ -12,6 +12,7 @@ import {
 import type {
   CustomerFlag,
   GuaranteeType,
+  ItemPricingType,
   PaymentStatus,
   TransactionStatus,
 } from "@prisma/client";
@@ -39,9 +40,12 @@ interface AvailItem {
   categoryName: string;
   subCategory: string | null;
   brand: string | null;
+  pricingType?: ItemPricingType;
   dailyPrice: number;
   totalStock: number;
-  maintenanceStock: number;
+  dirtyStock: number;
+  damagedStock: number;
+  dirtyBlocked?: boolean;
   availableStock: number;
 }
 
@@ -318,12 +322,18 @@ export default function PosPage() {
     });
   }
 
-  // Kalkulasi total tagihan menggunakan priceMultiplier (1.0x untuk 36 jam, +0.5x per 36 jam berikutnya)
+  // Kalkulasi total tagihan (Item RENTAL_DURATION dikali priceMultiplier; RENTAL_FLAT & SALE tetap x1)
   const rentalSubtotal = useMemo(() => {
     let sum = 0;
     for (const [itemId, qty] of Object.entries(itemCart)) {
       const item = availItems.find((i) => i.id === itemId);
-      if (item) sum += Math.round(item.dailyPrice * qty * priceMultiplier);
+      if (item) {
+        const mult =
+          item.pricingType === "RENTAL_FLAT" || item.pricingType === "SALE"
+            ? 1
+            : priceMultiplier;
+        sum += Math.round(item.dailyPrice * qty * mult);
+      }
     }
     for (const [bundleId, qty] of Object.entries(bundleCart)) {
       const bundle = availBundles.find((b) => b.id === bundleId);
@@ -697,13 +707,28 @@ export default function PosPage() {
                               {item.brand}
                             </span>
                           )}
+                          {item.pricingType === "RENTAL_FLAT" && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                              Sewa Flat
+                            </span>
+                          )}
+                          {item.pricingType === "SALE" && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Barang Jual
+                            </span>
+                          )}
                         </div>
                         <p className="font-bold text-sm text-charcoal-900 truncate">
                           {item.name}
                         </p>
                         <div className="flex items-center gap-2 text-xs flex-wrap">
                           <span className="font-bold text-sunset-600">
-                            {formatRupiah(item.dailyPrice)}/36j
+                            {formatRupiah(item.dailyPrice)}
+                            {item.pricingType === "SALE"
+                              ? "/pcs"
+                              : item.pricingType === "RENTAL_FLAT"
+                              ? "/flat"
+                              : "/36j"}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-full font-semibold ${
@@ -712,8 +737,15 @@ export default function PosPage() {
                                 : "bg-red-100 text-red-700"
                             }`}
                           >
-                            Sisa tgl ini: {rem}
+                            {item.pricingType === "SALE"
+                              ? `Stok: ${rem}`
+                              : `Sisa tgl ini: ${rem}`}
                           </span>
+                          {item.dirtyBlocked && (
+                            <span className="text-[11px] font-medium text-amber-700">
+                              (Blm cuci: {item.dirtyStock})
+                            </span>
+                          )}
                         </div>
                       </div>
 

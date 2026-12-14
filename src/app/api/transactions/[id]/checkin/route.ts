@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  ItemPricingType,
   PaymentStatus,
   ReturnCondition,
   TransactionStatus,
@@ -13,8 +14,9 @@ interface CheckinItemInput {
   isCheckedIn: boolean;
   conditionStatus: ReturnCondition;
   conditionNote?: string | null;
-  moveDamagedToMaintenance?: boolean;
+  dirtyUnitsCount?: number;
   damagedUnitsCount?: number;
+  moveDamagedToMaintenance?: boolean;
 }
 
 export async function POST(
@@ -87,6 +89,11 @@ export async function POST(
 
     const updated = await prisma.$transaction(
       async (tx) => {
+        const stockAdjustments = new Map<
+          string,
+          { addDirty: number; addDamaged: number }
+        >();
+
         for (const entry of itemInputs) {
           const txItem = existing.items.find(
             (i) => i.id === entry.transactionItemId
@@ -99,10 +106,13 @@ export async function POST(
             ? entry.conditionStatus
             : ReturnCondition.BAIK;
 
-          const returnedQty = Math.min(
-            txItem.qty,
-            Math.max(0, Math.round(Number(entry.returnedQty ?? txItem.qty)))
-          );
+          const isSale = txItem.pricingTypeSnapshot === ItemPricingType.SALE;
+          const returnedQty = isSale
+            ? 0
+            : Math.min(
+                txItem.qty,
+                Math.max(0, Math.round(Number(entry.returnedQty ?? txItem.qty)))
+              );
 
           await tx.transactionItem.update({
             where: { id: txItem.id },
@@ -116,26 +126,59 @@ export async function POST(
             },
           });
 
-          // Jika ada unit rusak/kotor berat yang perlu masuk status Maintenance/Cuci
-          if (
-            entry.moveDamagedToMaintenance &&
-            (entry.damagedUnitsCount ?? 0) > 0
-          ) {
-            const itemRecord = await tx.item.findUnique({
-              where: { id: txItem.itemId },
-              select: { totalStock: true, maintenanceStock: true },
-            });
-            if (itemRecord) {
-              const addMaint = Math.round(Number(entry.damagedUnitsCount));
-              const nextMaint = Math.min(
-                itemRecord.totalStock,
-                itemRecord.maintenanceStock + addMaint
-              );
-              await tx.item.update({
-                where: { id: txItem.itemId },
-                data: { maintenanceStock: nextMaint },
-              });
+          if (!isSale && returnedQty > 0) {
+            const reqDamaged = Math.min(
+              returnedQty,
+              Math.max(
+                0,
+                Math.round(
+                  Number(
+                    entry.damagedUnitsCount ??
+                      (entry.moveDamagedToMaintenance ? 1 : 0)
+                  )
+                )
+              )
+            );
+            const remainingCleanOrDirty = Math.max(0, returnedQty - reqDamaged);
+            const reqDirty = Math.min(
+              remainingCleanOrDirty,
+              Math.max(0, Math.round(Number(entry.dirtyUnitsCount ?? 0)))
+            );
+
+            if (reqDirty > 0 || reqDamaged > 0) {
+              const prev = stockAdjustments.get(txItem.itemId) ?? {
+                addDirty: 0,
+                addDamaged: 0,
+              };
+              prev.addDirty += reqDirty;
+              prev.addDamaged += reqDamaged;
+              stockAdjustments.set(txItem.itemId, prev);
             }
+          }
+        }
+
+        for (const [itemId, adj] of stockAdjustments.entries()) {
+          const itemRecord = await tx.item.findUnique({
+            where: { id: itemId },
+            select: { totalStock: true, dirtyStock: true, damagedStock: true },
+          });
+          if (itemRecord) {
+            const nextDamaged = Math.min(
+              itemRecord.totalStock,
+              itemRecord.damagedStock + adj.addDamaged
+            );
+            const maxDirtyRoom = Math.max(0, itemRecord.totalStock - nextDamaged);
+            const nextDirty = Math.min(
+              maxDirtyRoom,
+              itemRecord.dirtyStock + adj.addDirty
+            );
+            await tx.item.update({
+              where: { id: itemId },
+              data: {
+                dirtyStock: nextDirty,
+                damagedStock: nextDamaged,
+              },
+            });
           }
         }
 

@@ -7,7 +7,7 @@ import {
   GUARANTEE_LABELS,
   STORE_INFO,
 } from "./format";
-import type { GuaranteeType } from "@prisma/client";
+import type { GuaranteeType, ItemPricingType } from "@prisma/client";
 
 export interface ReceiptImageInput {
   invoiceCode: string;
@@ -41,6 +41,7 @@ export interface ReceiptImageInput {
     itemNameSnapshot: string;
     subCategorySnapshot?: string | null;
     brandSnapshot?: string | null;
+    pricingTypeSnapshot?: ItemPricingType | null;
     dailyPriceSnapshot: number;
     qty: number;
     subtotal: number;
@@ -356,8 +357,14 @@ export async function generateReceiptPngBlob(
     ctx.textAlign = "left";
     ctx.font = `500 16px ${fontSans}`;
     ctx.fillStyle = "#4B5563";
+    const rateLabel =
+      item.pricingTypeSnapshot === "SALE"
+        ? "Barang Jual (×1)"
+        : item.pricingTypeSnapshot === "RENTAL_FLAT"
+        ? "Sewa Tarif Flat (×1)"
+        : `×${tx.priceMultiplier || 1} tarif`;
     ctx.fillText(
-      `${extra ? `${extra} • ` : ""}×${tx.priceMultiplier || 1} tarif`,
+      `${extra ? `${extra} • ` : ""}${rateLabel}`,
       padX,
       y
     );

@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { TransactionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth";
+import { derivePaymentInfo } from "@/lib/format";
 import { getWibMonthRange } from "@/lib/reports";
 
 export async function GET(request: NextRequest) {
-  const { errorResponse } = await requireApiSession();
+  const { session, errorResponse } = await requireApiSession();
   if (errorResponse) return errorResponse;
 
   const { searchParams } = new URL(request.url);
@@ -91,6 +92,7 @@ export async function GET(request: NextRequest) {
   const formattedTransactions = transactions.map((tx) => {
     const penaltyAmount = tx.lateFee + tx.damageFee + tx.cleaningFee;
     const remainingAmount = Math.max(0, tx.totalAmount - tx.paidAmount);
+    const paymentInfo = derivePaymentInfo(tx.paidAmount, tx.totalAmount);
 
     totalRevenue += tx.totalAmount;
     totalPaid += tx.paidAmount;
@@ -178,6 +180,9 @@ export async function GET(request: NextRequest) {
       paidAmount: tx.paidAmount,
       remainingAmount,
       paymentStatus: tx.paymentStatus,
+      derivedPaymentStatus: paymentInfo.status,
+      derivedPaymentLabel: paymentInfo.label,
+      derivedPaymentShortLabel: paymentInfo.shortLabel,
       status: tx.status,
     };
   });
@@ -223,7 +228,10 @@ export async function GET(request: NextRequest) {
     (a, b) => b.totalAmount - a.totalAmount
   );
 
+  const isKasir = session.role === "KASIR";
+
   return NextResponse.json({
+    userRole: session.role,
     period: { month, year },
     summary: {
       totalTransactions: transactions.length,
@@ -235,12 +243,12 @@ export async function GET(request: NextRequest) {
       totalDamageFee,
       totalCleaningFee,
       totalDiscount,
-      totalExpenses,
-      netCashflow: totalPaid - totalExpenses,
-      netProfitEstimate: totalRevenue - totalExpenses,
+      totalExpenses: isKasir ? 0 : totalExpenses,
+      netCashflow: isKasir ? 0 : totalPaid - totalExpenses,
+      netProfitEstimate: isKasir ? 0 : totalRevenue - totalExpenses,
     },
     topItems,
-    expenseByCategory,
+    expenseByCategory: isKasir ? [] : expenseByCategory,
     expenses,
     transactions: formattedTransactions,
   });

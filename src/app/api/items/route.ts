@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { TransactionStatus } from "@prisma/client";
+import { ItemPricingType, TransactionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth";
 
@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
     prisma.transactionItem.groupBy({
       by: ["itemId"],
       where: {
+        pricingTypeSnapshot: { not: ItemPricingType.SALE },
         transaction: {
           status: TransactionStatus.SEDANG_DISEWA,
         },
@@ -55,10 +56,13 @@ export async function GET(request: NextRequest) {
   );
 
   const enriched = items.map((item) => {
-    const rentedStock = rentedMap.get(item.id) ?? 0;
+    const rentedStock =
+      item.pricingType === ItemPricingType.SALE
+        ? 0
+        : rentedMap.get(item.id) ?? 0;
     const readyStock = Math.max(
       0,
-      item.totalStock - item.maintenanceStock - rentedStock
+      item.totalStock - item.dirtyStock - item.damagedStock - rentedStock
     );
     return {
       ...item,
@@ -84,9 +88,17 @@ export async function POST(request: NextRequest) {
       ? String(body.subCategory).trim() || null
       : null;
     const brand = body?.brand ? String(body.brand).trim() || null : null;
+    const pricingType: ItemPricingType = Object.values(
+      ItemPricingType
+    ).includes(body?.pricingType as ItemPricingType)
+      ? (body.pricingType as ItemPricingType)
+      : ItemPricingType.RENTAL_DURATION;
     const dailyPrice = Number(body?.dailyPrice ?? 0);
     const totalStock = Number(body?.totalStock ?? 0);
-    const maintenanceStock = Number(body?.maintenanceStock ?? 0);
+    const dirtyStock = Number(body?.dirtyStock ?? 0);
+    const damagedStock = Number(
+      body?.damagedStock ?? body?.maintenanceStock ?? 0
+    );
     const description = body?.description
       ? String(body.description).trim()
       : null;
@@ -121,14 +133,16 @@ export async function POST(request: NextRequest) {
       );
     }
     if (
-      !Number.isInteger(maintenanceStock) ||
-      maintenanceStock < 0 ||
-      maintenanceStock > totalStock
+      !Number.isInteger(dirtyStock) ||
+      dirtyStock < 0 ||
+      !Number.isInteger(damagedStock) ||
+      damagedStock < 0 ||
+      dirtyStock + damagedStock > totalStock
     ) {
       return NextResponse.json(
         {
           error:
-            "Stok maintenance/rusak harus >= 0 dan tidak boleh melebihi total stok.",
+            "Jumlah stok belum dicuci + rusak harus >= 0 dan tidak boleh melebihi total stok.",
         },
         { status: 400 }
       );
@@ -141,9 +155,11 @@ export async function POST(request: NextRequest) {
         categoryId,
         subCategory,
         brand,
+        pricingType,
         dailyPrice: Math.round(dailyPrice),
         totalStock,
-        maintenanceStock,
+        dirtyStock,
+        damagedStock,
         description,
       },
       include: { category: true },

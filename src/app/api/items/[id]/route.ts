@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ItemPricingType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth";
 
@@ -25,10 +26,14 @@ export async function PATCH(
       body.totalStock !== undefined
         ? Number(body.totalStock)
         : existing.totalStock;
-    const nextMaint =
-      body.maintenanceStock !== undefined
-        ? Number(body.maintenanceStock)
-        : existing.maintenanceStock;
+    const nextDirty =
+      body.dirtyStock !== undefined
+        ? Number(body.dirtyStock)
+        : existing.dirtyStock;
+    const nextDamaged =
+      body.damagedStock !== undefined
+        ? Number(body.damagedStock)
+        : existing.damagedStock;
 
     if (!Number.isInteger(nextTotal) || nextTotal < 0) {
       return NextResponse.json(
@@ -37,14 +42,16 @@ export async function PATCH(
       );
     }
     if (
-      !Number.isInteger(nextMaint) ||
-      nextMaint < 0 ||
-      nextMaint > nextTotal
+      !Number.isInteger(nextDirty) ||
+      nextDirty < 0 ||
+      !Number.isInteger(nextDamaged) ||
+      nextDamaged < 0 ||
+      nextDirty + nextDamaged > nextTotal
     ) {
       return NextResponse.json(
         {
           error:
-            "Stok maintenance/rusak harus >= 0 dan tidak boleh melebihi total stok.",
+            "Stok belum dicuci + rusak harus >= 0 dan tidak boleh melebihi total stok.",
         },
         { status: 400 }
       );
@@ -71,12 +78,20 @@ export async function PATCH(
           body.brand !== undefined
             ? String(body.brand).trim() || null
             : existing.brand,
+        pricingType:
+          body.pricingType !== undefined &&
+          Object.values(ItemPricingType).includes(
+            body.pricingType as ItemPricingType
+          )
+            ? (body.pricingType as ItemPricingType)
+            : existing.pricingType,
         dailyPrice:
           body.dailyPrice !== undefined
             ? Math.max(0, Math.round(Number(body.dailyPrice)))
             : existing.dailyPrice,
         totalStock: nextTotal,
-        maintenanceStock: nextMaint,
+        dirtyStock: nextDirty,
+        damagedStock: nextDamaged,
         description:
           body.description !== undefined
             ? String(body.description).trim() || null

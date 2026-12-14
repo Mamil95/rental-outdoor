@@ -1,6 +1,7 @@
 import type {
   CustomerFlag,
   GuaranteeType,
+  ItemPricingType,
   PaymentStatus,
   ReturnCondition,
   TransactionStatus,
@@ -60,6 +61,42 @@ export function formatDateTimeWIB(date: Date | string): string {
     minute: "2-digit",
   }).format(d);
   return `${formatted} WIB`;
+}
+
+export function formatDateTimeCsvWIB(date: Date | string): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? "00";
+  const hr = get("hour") === "24" ? "00" : get("hour");
+  return `${get("year")}-${get("month")}-${get("day")} ${hr}:${get("minute")}`;
+}
+
+export type DerivedPaymentStatus = "LUNAS" | "DP" | "BELUM_BAYAR";
+
+export function derivePaymentInfo(
+  paidAmount: number,
+  totalAmount: number
+): { status: DerivedPaymentStatus; label: string; shortLabel: string } {
+  if (paidAmount >= totalAmount) {
+    return { status: "LUNAS", label: "Lunas", shortLabel: "Lunas" };
+  }
+  if (paidAmount > 0 && paidAmount < totalAmount) {
+    return { status: "DP", label: "DP (Uang Muka)", shortLabel: "DP" };
+  }
+  return {
+    status: "BELUM_BAYAR",
+    label: "Belum Bayar",
+    shortLabel: "Belum Bayar",
+  };
 }
 
 export function formatDateShortID(date: Date | string): string {
@@ -157,4 +194,10 @@ export const CONDITION_LABELS: Record<ReturnCondition, string> = {
   KOTOR: "Kotor Berlebih",
   RUSAK: "Rusak",
   HILANG: "Hilang",
+};
+
+export const ITEM_PRICING_LABELS: Record<ItemPricingType, string> = {
+  RENTAL_DURATION: "Sewa per 36 Jam",
+  RENTAL_FLAT: "Sewa Tarif Flat",
+  SALE: "Barang Jual / Refill",
 };

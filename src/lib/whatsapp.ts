@@ -12,6 +12,7 @@ import {
 export { normalizeWhatsapp };
 import type {
   GuaranteeType,
+  ItemPricingType,
   PaymentStatus,
   TransactionStatus,
 } from "@prisma/client";
@@ -48,6 +49,7 @@ export interface ReceiptData {
     itemNameSnapshot: string;
     subCategorySnapshot?: string | null;
     brandSnapshot?: string | null;
+    pricingTypeSnapshot?: ItemPricingType | null;
     qty: number;
     dailyPriceSnapshot: number;
     subtotal: number;
@@ -89,11 +91,17 @@ export function buildWhatsAppReceiptUrl(tx: ReceiptData): string {
     const labelExtra = [item.subCategorySnapshot, item.brandSnapshot]
       .filter(Boolean)
       .join(" • ");
+    const rateInfo =
+      item.pricingTypeSnapshot === "SALE"
+        ? `${formatRupiah(item.dailyPriceSnapshot)}/pcs (beli)`
+        : item.pricingTypeSnapshot === "RENTAL_FLAT"
+        ? `${formatRupiah(item.dailyPriceSnapshot)}/flat`
+        : `${formatRupiah(item.dailyPriceSnapshot)}/36j × ${tx.priceMultiplier}`;
     lines.push(
       `▪ ${item.qty}x ${item.itemNameSnapshot}${
         labelExtra ? ` (${labelExtra})` : ""
       }`,
-      `   ${formatRupiah(item.dailyPriceSnapshot)}/36j × ${tx.priceMultiplier} = *${formatRupiah(item.subtotal)}*`
+      `   ${rateInfo} = *${formatRupiah(item.subtotal)}*`
     );
   }
 

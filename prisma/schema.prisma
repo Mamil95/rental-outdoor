@@ -47,6 +47,12 @@ enum ReturnCondition {
   HILANG
 }
 
+enum ItemPricingType {
+  RENTAL_DURATION
+  RENTAL_FLAT
+  SALE
+}
+
 model User {
   id           String        @id @default(cuid())
   username     String        @unique
@@ -79,9 +85,11 @@ model Item {
   categoryId       String
   subCategory      String?
   brand            String?
+  pricingType      ItemPricingType   @default(RENTAL_DURATION)
   dailyPrice       Int
   totalStock       Int               @default(0)
-  maintenanceStock Int               @default(0)
+  dirtyStock       Int               @default(0)
+  damagedStock     Int               @default(0)
   description      String?           @db.Text
   isActive         Boolean           @default(true)
   createdAt        DateTime          @default(now())
@@ -205,6 +213,7 @@ model TransactionItem {
   itemNameSnapshot    String
   subCategorySnapshot String?
   brandSnapshot       String?
+  pricingTypeSnapshot ItemPricingType  @default(RENTAL_DURATION)
   dailyPriceSnapshot  Int
   qty                 Int             @default(1)
   subtotal            Int
@@ -223,11 +232,12 @@ model TransactionItem {
 }
 
 model Expense {
-  id          String   @id @default(cuid())
-  expenseDate DateTime
-  category    String
-  description String   @db.Text
-  amount      Int
+  id            String   @id @default(cuid())
+  expenseDate   DateTime
+  category      String
+  paymentMethod String   @default("Tunai (Kasir)")
+  description   String   @db.Text
+  amount        Int
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

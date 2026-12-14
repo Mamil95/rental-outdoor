@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth";
-import { parseWibDateInput } from "@/lib/reports";
+import { EXPENSE_PAYMENT_METHODS, parseWibDateInput } from "@/lib/reports";
 
 export async function PATCH(
   request: NextRequest,
@@ -37,6 +37,13 @@ export async function PATCH(
       body.category !== undefined
         ? String(body.category).trim()
         : existing.category;
+    const nextPaymentMethod =
+      body.paymentMethod !== undefined &&
+      EXPENSE_PAYMENT_METHODS.includes(
+        String(body.paymentMethod).trim() as (typeof EXPENSE_PAYMENT_METHODS)[number]
+      )
+        ? String(body.paymentMethod).trim()
+        : existing.paymentMethod;
     const nextDescription =
       body.description !== undefined
         ? String(body.description).trim()
@@ -64,6 +71,7 @@ export async function PATCH(
       data: {
         expenseDate: nextDate,
         category: nextCategory,
+        paymentMethod: nextPaymentMethod,
         description: nextDescription,
         amount: nextAmount,
       },

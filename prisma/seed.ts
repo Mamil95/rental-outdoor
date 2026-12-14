@@ -73,7 +73,7 @@ async function main() {
       brand: "Tendaki",
       dailyPrice: 35000,
       totalStock: 6,
-      maintenanceStock: 1,
+      damagedStock: 1,
       description: "Double layer, frame alloy, pasak & guyline lengkap.",
     },
     {
@@ -84,7 +84,7 @@ async function main() {
       brand: "Naturehike",
       dailyPrice: 50000,
       totalStock: 4,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Cloud Up 2 ultralight waterproof PU4000mm.",
     },
     {
@@ -95,7 +95,7 @@ async function main() {
       brand: "Tendaki",
       dailyPrice: 55000,
       totalStock: 6,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Kapasitas 4 orang dewasa, teras luas untuk taruh carrier.",
     },
     {
@@ -106,7 +106,7 @@ async function main() {
       brand: "Eiger",
       dailyPrice: 65000,
       totalStock: 3,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Eiger Guardian 4P double layer.",
     },
     {
@@ -117,7 +117,7 @@ async function main() {
       brand: "Consina",
       dailyPrice: 85000,
       totalStock: 3,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Tenda keluarga / rombongan besar kapasitas 6 orang.",
     },
     {
@@ -128,7 +128,7 @@ async function main() {
       brand: "Eiger",
       dailyPrice: 30000,
       totalStock: 8,
-      maintenanceStock: 1,
+      damagedStock: 1,
       description: "Backsystem nyaman, include raincover waterproof.",
     },
     {
@@ -139,7 +139,7 @@ async function main() {
       brand: "Arei",
       dailyPrice: 18000,
       totalStock: 6,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Ringan dan ringkas untuk summit attack.",
     },
     {
@@ -150,7 +150,7 @@ async function main() {
       brand: null,
       dailyPrice: 5000,
       totalStock: 25,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Matras busa standar anti embun.",
     },
     {
@@ -161,7 +161,7 @@ async function main() {
       brand: "Consina",
       dailyPrice: 15000,
       totalStock: 15,
-      maintenanceStock: 2,
+      damagedStock: 2,
       description: "Hangat hingga suhu 5-10 derajat Celcius.",
     },
     {
@@ -172,7 +172,7 @@ async function main() {
       brand: "Kovar",
       dailyPrice: 15000,
       totalStock: 12,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Kompor lipat anti angin, menggunakan gas hicook.",
     },
     {
@@ -183,7 +183,7 @@ async function main() {
       brand: null,
       dailyPrice: 15000,
       totalStock: 10,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Panci besar, panci sedang, teflon, teko, plus spon cuci.",
     },
     {
@@ -194,7 +194,7 @@ async function main() {
       brand: "Sunrei",
       dailyPrice: 10000,
       totalStock: 18,
-      maintenanceStock: 1,
+      damagedStock: 1,
       description: "Cahaya terang jarak jauh, tahan hujan ringan.",
     },
     {
@@ -205,7 +205,7 @@ async function main() {
       brand: null,
       dailyPrice: 8000,
       totalStock: 14,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Lampu gantung rechargeable untuk penerangan dalam tenda.",
     },
     {
@@ -216,7 +216,7 @@ async function main() {
       brand: "Eiger",
       dailyPrice: 25000,
       totalStock: 12,
-      maintenanceStock: 1,
+      damagedStock: 1,
       description: "Sol anti slip, tinggi semata kaki.",
     },
     {
@@ -227,7 +227,7 @@ async function main() {
       brand: null,
       dailyPrice: 10000,
       totalStock: 16,
-      maintenanceStock: 0,
+      damagedStock: 0,
       description: "Adjustable 65-135cm, sistem kunci flip lock.",
     },
   ];
@@ -244,7 +244,7 @@ async function main() {
         brand: item.brand,
         dailyPrice: item.dailyPrice,
         totalStock: item.totalStock,
-        maintenanceStock: item.maintenanceStock,
+        damagedStock: item.damagedStock,
         description: item.description,
       },
       create: item,

@@ -4,20 +4,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import {
+  derivePaymentInfo,
   formatDateShortID,
-  formatDateTimeWIB,
+  formatDateTimeCsvWIB,
   formatRupiah,
-  PAYMENT_STATUS_LABELS,
   STATUS_LABELS,
 } from "@/lib/format";
 import {
   EXPENSE_CATEGORIES,
+  EXPENSE_PAYMENT_METHODS,
   getCurrentWibMonthYear,
   getTodayWibDateInput,
   MONTH_NAMES_ID,
   toWibDateInputValue,
 } from "@/lib/reports";
-import type { PaymentStatus, TransactionStatus } from "@prisma/client";
+import type { PaymentStatus, TransactionStatus, UserRole } from "@prisma/client";
 import {
   AlertCircle,
   Calendar,
@@ -69,6 +70,7 @@ interface ExpenseRow {
   id: string;
   expenseDate: string;
   category: string;
+  paymentMethod?: string;
   description: string;
   amount: number;
   createdBy?: { id: string; name: string } | null;
@@ -96,6 +98,7 @@ interface ReportTxRow {
 }
 
 interface ReportResponse {
+  userRole?: UserRole;
   period: { month: number; year: number };
   summary: ReportSummary;
   topItems: TopItemRow[];
@@ -110,12 +113,31 @@ function csvCell(value: unknown): string {
   return `"${escaped}"`;
 }
 
+function formatThousandsInput(digits: string): string {
+  const clean = digits.replace(/\D/g, "");
+  if (!clean) return "";
+  return new Intl.NumberFormat("id-ID").format(Number(clean));
+}
+
+function paymentBadgeClass(status: "LUNAS" | "DP" | "BELUM_BAYAR") {
+  if (status === "LUNAS") {
+    return "bg-emerald-100 text-emerald-800 border-emerald-200";
+  }
+  if (status === "DP") {
+    return "bg-amber-100 text-amber-800 border-amber-200";
+  }
+  return "bg-red-100 text-red-700 border-red-200";
+}
+
 export default function LaporanPage() {
   const initialPeriod = useMemo(() => getCurrentWibMonthYear(), []);
   const [month, setMonth] = useState<number>(initialPeriod.month);
   const [year, setYear] = useState<number>(initialPeriod.year);
   const [tab, setTab] = useState<"overview" | "expenses" | "transactions">(
     "overview"
+  );
+  const [txPayFilter, setTxPayFilter] = useState<"ALL" | "UNPAID" | "PAID">(
+    "ALL"
   );
 
   const [report, setReport] = useState<ReportResponse | null>(null);
@@ -127,8 +149,11 @@ export default function LaporanPage() {
   const [editingExp, setEditingExp] = useState<ExpenseRow | null>(null);
   const [expDate, setExpDate] = useState(() => getTodayWibDateInput());
   const [expCategory, setExpCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [expPaymentMethod, setExpPaymentMethod] = useState<string>(
+    EXPENSE_PAYMENT_METHODS[0]
+  );
   const [expDescription, setExpDescription] = useState("");
-  const [expAmount, setExpAmount] = useState("");
+  const [expAmountDigits, setExpAmountDigits] = useState("");
   const [expError, setExpError] = useState("");
   const [savingExp, setSavingExp] = useState(false);
 
@@ -177,8 +202,9 @@ export default function LaporanPage() {
 
     setExpDate(defaultDate);
     setExpCategory(EXPENSE_CATEGORIES[0]);
+    setExpPaymentMethod(EXPENSE_PAYMENT_METHODS[0]);
     setExpDescription("");
-    setExpAmount("");
+    setExpAmountDigits("");
     setExpModalOpen(true);
   }
 
@@ -187,14 +213,21 @@ export default function LaporanPage() {
     setExpError("");
     setExpDate(toWibDateInputValue(exp.expenseDate));
     setExpCategory(exp.category);
+    setExpPaymentMethod(exp.paymentMethod || EXPENSE_PAYMENT_METHODS[0]);
     setExpDescription(exp.description);
-    setExpAmount(String(exp.amount));
+    setExpAmountDigits(String(exp.amount));
     setExpModalOpen(true);
   }
 
   async function handleSaveExpense(e: React.FormEvent) {
     e.preventDefault();
     setExpError("");
+    const numericAmount = Number(expAmountDigits || 0);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setExpError("Nominal pengeluaran harus lebih dari Rp 0.");
+      return;
+    }
+
     setSavingExp(true);
     try {
       const res = await fetch(
@@ -205,8 +238,9 @@ export default function LaporanPage() {
           body: JSON.stringify({
             expenseDate: expDate,
             category: expCategory,
+            paymentMethod: expPaymentMethod,
             description: expDescription,
-            amount: Number(expAmount),
+            amount: numericAmount,
           }),
         }
       );
@@ -230,10 +264,26 @@ export default function LaporanPage() {
     }
   }
 
+  const isKasir = report?.userRole === "KASIR";
+
+  const filteredTransactions = useMemo(() => {
+    const list = report?.transactions ?? [];
+    if (txPayFilter === "UNPAID") {
+      return list.filter((tx) => tx.paidAmount < tx.totalAmount);
+    }
+    if (txPayFilter === "PAID") {
+      return list.filter((tx) => tx.paidAmount >= tx.totalAmount);
+    }
+    return list;
+  }, [report?.transactions, txPayFilter]);
+
   function handleExportCsv() {
     if (!report) return;
 
     const lines: string[] = [];
+
+    // Baris sep=, agar Microsoft Excel regional Indonesia otomatis memisah kolom dengan benar
+    lines.push("sep=,");
 
     // Bagian 1: Rincian Transaksi Bulanan
     lines.push(
@@ -262,13 +312,14 @@ export default function LaporanPage() {
     );
 
     report.transactions.forEach((tx, idx) => {
+      const payInfo = derivePaymentInfo(tx.paidAmount, tx.totalAmount);
       lines.push(
         [
           idx + 1,
           tx.invoiceCode,
-          formatDateTimeWIB(tx.createdAt),
-          formatDateTimeWIB(tx.pickupAt),
-          formatDateTimeWIB(tx.returnAt),
+          formatDateTimeCsvWIB(tx.createdAt),
+          formatDateTimeCsvWIB(tx.pickupAt),
+          formatDateTimeCsvWIB(tx.returnAt),
           tx.renterName,
           tx.customerName,
           tx.customerWhatsapp,
@@ -280,7 +331,7 @@ export default function LaporanPage() {
           tx.totalAmount,
           tx.paidAmount,
           tx.remainingAmount,
-          PAYMENT_STATUS_LABELS[tx.paymentStatus] ?? tx.paymentStatus,
+          payInfo.label,
           STATUS_LABELS[tx.status] ?? tx.status,
         ]
           .map(csvCell)
@@ -288,28 +339,31 @@ export default function LaporanPage() {
       );
     });
 
-    // Bagian 2: Rincian Pengeluaran Operasional
-    lines.push("");
-    lines.push(csvCell("RINCIAN PENGELUARAN OPERASIONAL"));
-    lines.push(
-      ["No", "Tanggal", "Kategori", "Keterangan", "Nominal"]
-        .map(csvCell)
-        .join(",")
-    );
-
-    report.expenses.forEach((exp, idx) => {
+    // Bagian 2: Rincian Pengeluaran Operasional (kecuali role KASIR jika disembunyikan)
+    if (!isKasir) {
+      lines.push("");
+      lines.push(csvCell("RINCIAN PENGELUARAN OPERASIONAL"));
       lines.push(
-        [
-          idx + 1,
-          toWibDateInputValue(exp.expenseDate),
-          exp.category,
-          exp.description,
-          exp.amount,
-        ]
+        ["No", "Tanggal", "Kategori", "Metode Bayar", "Keterangan", "Nominal"]
           .map(csvCell)
           .join(",")
       );
-    });
+
+      report.expenses.forEach((exp, idx) => {
+        lines.push(
+          [
+            idx + 1,
+            toWibDateInputValue(exp.expenseDate),
+            exp.category,
+            exp.paymentMethod || "Tunai (Kasir)",
+            exp.description,
+            exp.amount,
+          ]
+            .map(csvCell)
+            .join(",")
+        );
+      });
+    }
 
     // Bagian 3: Ringkasan Keuangan Bulanan
     const s = report.summary;
@@ -324,10 +378,14 @@ export default function LaporanPage() {
       ["Piutang (Belum Lunas)", s.totalReceivable],
       ["Total Denda", s.totalPenalty],
       ["Total Diskon", s.totalDiscount],
-      ["Total Pengeluaran", s.totalExpenses],
-      ["Kas Bersih (Uang Masuk - Pengeluaran)", s.netCashflow],
-      ["Estimasi Laba (Total Omzet - Pengeluaran)", s.netProfitEstimate],
     ];
+    if (!isKasir) {
+      summaryRows.push(
+        ["Total Pengeluaran", s.totalExpenses],
+        ["Kas Bersih (Uang Masuk - Pengeluaran)", s.netCashflow],
+        ["Estimasi Laba (Total Omzet - Pengeluaran)", s.netProfitEstimate]
+      );
+    }
     for (const [label, val] of summaryRows) {
       lines.push([label, val].map(csvCell).join(","));
     }
@@ -351,12 +409,12 @@ export default function LaporanPage() {
       title="Laporan & Keuangan"
       subtitle={`Rekap bulanan ${monthLabel} ${year} (berdasarkan Tgl Ambil WIB)`}
     >
-      <div className="space-y-4">
+      <div className="space-y-3">
         {/* Filter Periode & Tombol Aksi */}
-        <section className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 min-h-[46px]">
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 min-h-[44px]">
                 <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
                 <select
                   value={month}
@@ -376,7 +434,7 @@ export default function LaporanPage() {
                 value={year}
                 onChange={(e) => setYear(Number(e.target.value))}
                 aria-label="Pilih Tahun"
-                className="min-h-[46px] px-3.5 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-sm text-slate-900 outline-none"
+                className="min-h-[44px] px-3.5 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-sm text-slate-900 outline-none"
               >
                 {yearOptions.map((y) => (
                   <option key={y} value={y}>
@@ -390,7 +448,7 @@ export default function LaporanPage() {
               <button
                 type="button"
                 onClick={openNewExpenseModal}
-                className="min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
+                className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
               >
                 <Plus className="w-4 h-4 text-amber-400" />
                 <span>Catat Pengeluaran</span>
@@ -399,7 +457,7 @@ export default function LaporanPage() {
                 type="button"
                 onClick={handleExportCsv}
                 disabled={loading || !report}
-                className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
+                className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
               >
                 <Download className="w-4 h-4" />
                 <span>Export CSV (Google Sheets)</span>
@@ -415,7 +473,7 @@ export default function LaporanPage() {
         </section>
 
         {errorMsg && (
-          <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
+          <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -423,35 +481,41 @@ export default function LaporanPage() {
 
         {/* Ringkasan Keuangan */}
         <section className="space-y-2.5">
-          {/* Baris 1: Kas Bersih + Omzet + Uang Masuk */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
-            <div
-              className={`rounded-2xl p-4 border shadow-sm ${
-                (s?.netCashflow ?? 0) >= 0
-                  ? "bg-slate-900 border-slate-900 text-white"
-                  : "bg-red-700 border-red-800 text-white"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                  Kas Bersih (Masuk − Keluar)
+          {/* Baris 1: Kas Bersih (disembunyikan untuk KASIR) + Omzet + Uang Masuk */}
+          <div
+            className={`grid grid-cols-1 ${
+              isKasir ? "md:grid-cols-2" : "md:grid-cols-3"
+            } gap-2.5 sm:gap-3`}
+          >
+            {!isKasir && (
+              <div
+                className={`rounded-2xl p-4 border shadow-sm ${
+                  (s?.netCashflow ?? 0) >= 0
+                    ? "bg-slate-900 border-slate-900 text-white"
+                    : "bg-red-700 border-red-800 text-white"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                    Kas Bersih (Masuk − Keluar)
+                  </p>
+                  {(s?.netCashflow ?? 0) >= 0 ? (
+                    <TrendingUp className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <TrendingDown className="w-4 h-4 text-red-200" />
+                  )}
+                </div>
+                <p className="text-2xl font-extrabold mt-1 tracking-tight">
+                  {loading ? "…" : formatRupiah(s?.netCashflow ?? 0)}
                 </p>
-                {(s?.netCashflow ?? 0) >= 0 ? (
-                  <TrendingUp className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <TrendingDown className="w-4 h-4 text-red-200" />
-                )}
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Estimasi laba tagihan:{" "}
+                  <strong className="text-amber-300">
+                    {loading ? "…" : formatRupiah(s?.netProfitEstimate ?? 0)}
+                  </strong>
+                </p>
               </div>
-              <p className="text-2xl font-extrabold mt-1.5 tracking-tight">
-                {loading ? "…" : formatRupiah(s?.netCashflow ?? 0)}
-              </p>
-              <p className="text-[11px] text-slate-300 mt-1">
-                Estimasi laba tagihan:{" "}
-                <strong className="text-amber-300">
-                  {loading ? "…" : formatRupiah(s?.netProfitEstimate ?? 0)}
-                </strong>
-              </p>
-            </div>
+            )}
 
             <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm">
               <div className="flex items-center justify-between">
@@ -460,10 +524,10 @@ export default function LaporanPage() {
                 </p>
                 <Receipt className="w-4 h-4 text-slate-400" />
               </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1.5">
+              <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
                 {loading ? "…" : formatRupiah(s?.totalRevenue ?? 0)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 Dari{" "}
                 <strong className="text-slate-700">
                   {s?.totalTransactions ?? 0} transaksi
@@ -479,17 +543,21 @@ export default function LaporanPage() {
                 </p>
                 <Wallet className="w-4 h-4 text-emerald-600" />
               </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">
+              <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">
                 {loading ? "…" : formatRupiah(s?.totalPaid ?? 0)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 DP + Pelunasan + Denda terbayar
               </p>
             </div>
           </div>
 
-          {/* Baris 2: Piutang + Pengeluaran + Denda & Diskon */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          {/* Baris 2: Piutang + Pengeluaran (disembunyikan untuk KASIR) + Denda & Diskon */}
+          <div
+            className={`grid grid-cols-1 ${
+              isKasir ? "sm:grid-cols-2" : "sm:grid-cols-3"
+            } gap-2.5 sm:gap-3`}
+          >
             <div className="rounded-2xl bg-white border border-amber-200 p-4 shadow-sm">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
                 Piutang / Belum Lunas
@@ -508,23 +576,25 @@ export default function LaporanPage() {
               </p>
             </div>
 
-            <div className="rounded-2xl bg-white border border-rose-200 p-4 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
-                Total Pengeluaran
-              </p>
-              <p className="text-xl font-extrabold text-rose-700 mt-1">
-                {loading ? "…" : formatRupiah(s?.totalExpenses ?? 0)}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {report?.expenses.length ?? 0} catatan biaya keluar
-              </p>
-            </div>
+            {!isKasir && (
+              <div className="rounded-2xl bg-white border border-rose-200 p-4 shadow-sm">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+                  Total Pengeluaran
+                </p>
+                <p className="text-xl font-extrabold text-rose-700 mt-1">
+                  {loading ? "…" : formatRupiah(s?.totalExpenses ?? 0)}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {report?.expenses.length ?? 0} catatan biaya keluar
+                </p>
+              </div>
+            )}
 
             <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Denda &amp; Diskon
               </p>
-              <div className="mt-1.5 space-y-1 text-xs">
+              <div className="mt-1 space-y-1 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-600">Total Denda</span>
                   <span className="font-bold text-slate-900">
@@ -581,15 +651,19 @@ export default function LaporanPage() {
 
         {/* TAB 1: TOP 10 ALAT TERLARIS & RINGKASAN PENGELUARAN PER KATEGORI */}
         {tab === "overview" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            <section
+              className={`${
+                isKasir ? "lg:col-span-3" : "lg:col-span-2"
+              } bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-500" />
-                  <span>Top 10 Alat Paling Sering Disewa</span>
+                  <span>Top 10 Alat &amp; Barang Terlaris</span>
                 </h2>
                 <span className="text-[11px] text-slate-400">
-                  Satuan + Paket Bundling
+                  Satuan + Paket + Jual
                 </span>
               </div>
 
@@ -599,7 +673,7 @@ export default function LaporanPage() {
                 </div>
               ) : !report || report.topItems.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-400">
-                  Belum ada alat yang disewa pada periode {monthLabel} {year}.
+                  Belum ada item keluar pada periode {monthLabel} {year}.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -630,7 +704,7 @@ export default function LaporanPage() {
                             {item.categoryName}
                             {item.subCategory ? ` • ${item.subCategory}` : ""}
                             {item.brand ? ` • ${item.brand}` : ""} •{" "}
-                            {item.txCount}x sewa
+                            {item.txCount}x transaksi
                           </p>
                         </div>
                       </div>
@@ -649,62 +723,64 @@ export default function LaporanPage() {
               )}
             </section>
 
-            {/* Ringkasan Pengeluaran Per Kategori */}
-            <section className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-bold text-slate-900 text-sm sm:text-base">
-                  Pengeluaran per Kategori
-                </h2>
-                <button
-                  type="button"
-                  onClick={openNewExpenseModal}
-                  className="text-xs font-bold text-amber-600 hover:text-amber-700"
-                >
-                  + Tambah
-                </button>
-              </div>
-
-              {loading ? (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  Memuat pengeluaran...
-                </div>
-              ) : !report || report.expenseByCategory.length === 0 ? (
-                <div className="py-8 text-center space-y-2">
-                  <p className="text-xs text-slate-400">
-                    Belum ada catatan pengeluaran di {monthLabel} {year}.
-                  </p>
+            {/* Ringkasan Pengeluaran Per Kategori (hanya non-KASIR) */}
+            {!isKasir && (
+              <section className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-slate-900 text-sm sm:text-base">
+                    Pengeluaran per Kategori
+                  </h2>
                   <button
                     type="button"
                     onClick={openNewExpenseModal}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    className="text-xs font-bold text-amber-600 hover:text-amber-700"
                   >
-                    <Plus className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Catat Pengeluaran</span>
+                    + Tambah
                   </button>
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {report.expenseByCategory.map((cat) => (
-                    <div
-                      key={cat.category}
-                      className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 flex items-center justify-between gap-2"
+
+                {loading ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    Memuat pengeluaran...
+                  </div>
+                ) : !report || report.expenseByCategory.length === 0 ? (
+                  <div className="py-8 text-center space-y-2">
+                    <p className="text-xs text-slate-400">
+                      Belum ada catatan pengeluaran di {monthLabel} {year}.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openNewExpenseModal}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
                     >
-                      <div className="min-w-0">
-                        <p className="font-bold text-xs text-slate-900 truncate">
-                          {cat.category}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {cat.count} catatan
-                        </p>
+                      <Plus className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Catat Pengeluaran</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {report.expenseByCategory.map((cat) => (
+                      <div
+                        key={cat.category}
+                        className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">
+                            {cat.category}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {cat.count} catatan
+                          </p>
+                        </div>
+                        <span className="font-extrabold text-sm text-rose-700 shrink-0">
+                          {formatRupiah(cat.totalAmount)}
+                        </span>
                       </div>
-                      <span className="font-extrabold text-sm text-rose-700 shrink-0">
-                        {formatRupiah(cat.totalAmount)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
 
@@ -716,9 +792,14 @@ export default function LaporanPage() {
                 <h2 className="font-bold text-slate-900 text-sm sm:text-base">
                   Catatan Pengeluaran — {monthLabel} {year}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Total: <strong className="text-rose-700">{formatRupiah(s?.totalExpenses ?? 0)}</strong>
-                </p>
+                {!isKasir && (
+                  <p className="text-xs text-slate-500">
+                    Total:{" "}
+                    <strong className="text-rose-700">
+                      {formatRupiah(s?.totalExpenses ?? 0)}
+                    </strong>
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -746,9 +827,12 @@ export default function LaporanPage() {
                     className="rounded-xl border border-slate-200/80 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                   >
                     <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
                           {exp.category}
+                        </span>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                          {exp.paymentMethod || "Tunai (Kasir)"}
                         </span>
                         <span className="text-xs text-slate-500">
                           {toWibDateInputValue(exp.expenseDate)}
@@ -792,7 +876,7 @@ export default function LaporanPage() {
         {/* TAB 3: RINCIAN TRANSAKSI BULANAN */}
         {tab === "transactions" && (
           <section className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
                 <h2 className="font-bold text-slate-900 text-sm sm:text-base">
                   Rincian Transaksi — {monthLabel} {year}
@@ -801,15 +885,41 @@ export default function LaporanPage() {
                   Klik transaksi untuk membuka detail nota atau proses pelunasan.
                 </p>
               </div>
+
+              {/* Filter Cepat Piutang */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(
+                  [
+                    { key: "ALL", label: "Semua" },
+                    { key: "UNPAID", label: "Belum Lunas" },
+                    { key: "PAID", label: "Lunas" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setTxPayFilter(f.key)}
+                    className={`min-h-[36px] px-3 rounded-full text-xs font-bold border transition ${
+                      txPayFilter === f.key
+                        ? f.key === "UNPAID"
+                          ? "bg-red-600 text-white border-red-600"
+                          : "bg-slate-900 text-white border-slate-900"
+                        : "bg-slate-50 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {loading ? (
               <div className="py-10 text-center text-xs text-slate-400">
                 Memuat transaksi...
               </div>
-            ) : !report || report.transactions.length === 0 ? (
+            ) : filteredTransactions.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-400">
-                Belum ada transaksi dengan jadwal ambil di {monthLabel} {year}.
+                Tidak ada transaksi yang sesuai filter di {monthLabel} {year}.
               </div>
             ) : (
               <>
@@ -829,116 +939,146 @@ export default function LaporanPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {report.transactions.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 pr-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                            <Link
-                              href={`/transaksi/${tx.id}`}
-                              className="hover:text-amber-600 underline-offset-2 hover:underline"
-                            >
-                              {tx.invoiceCode}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap">
-                            {formatDateShortID(tx.pickupAt)}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <p className="font-semibold text-slate-900">
-                              {tx.renterName}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {tx.customerWhatsapp}
-                            </p>
-                          </td>
-                          <td className="py-2.5 pr-3 max-w-[240px]">
-                            <p className="line-clamp-2 text-slate-600">
-                              {tx.itemsSummary}
-                            </p>
-                          </td>
-                          <td className="py-2.5 pr-3 text-right font-bold text-slate-900 whitespace-nowrap">
-                            {formatRupiah(tx.totalAmount)}
-                          </td>
-                          <td className="py-2.5 pr-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
-                            {formatRupiah(tx.paidAmount)}
-                          </td>
-                          <td className="py-2.5 pr-3 text-right font-bold whitespace-nowrap">
-                            <span
-                              className={
-                                tx.remainingAmount > 0
-                                  ? "text-red-600"
-                                  : "text-slate-400"
-                              }
-                            >
-                              {formatRupiah(tx.remainingAmount)}
-                            </span>
-                          </td>
-                          <td className="py-2.5 text-right whitespace-nowrap">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                              {STATUS_LABELS[tx.status]}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredTransactions.map((tx) => {
+                        const payInfo = derivePaymentInfo(
+                          tx.paidAmount,
+                          tx.totalAmount
+                        );
+                        return (
+                          <tr key={tx.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 pr-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                              <Link
+                                href={`/transaksi/${tx.id}`}
+                                className="hover:text-amber-600 underline-offset-2 hover:underline"
+                              >
+                                {tx.invoiceCode}
+                              </Link>
+                            </td>
+                            <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap">
+                              {formatDateShortID(tx.pickupAt)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <p className="font-semibold text-slate-900">
+                                {tx.renterName}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {tx.customerWhatsapp}
+                              </p>
+                            </td>
+                            <td className="py-2.5 pr-3 max-w-[230px]">
+                              <p className="line-clamp-2 text-slate-600">
+                                {tx.itemsSummary}
+                              </p>
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                              {formatRupiah(tx.totalAmount)}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
+                              {formatRupiah(tx.paidAmount)}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-bold whitespace-nowrap">
+                              <span
+                                className={
+                                  tx.remainingAmount > 0
+                                    ? "text-red-600"
+                                    : "text-slate-400"
+                                }
+                              >
+                                {formatRupiah(tx.remainingAmount)}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex flex-col items-end gap-1">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${paymentBadgeClass(
+                                    payInfo.status
+                                  )}`}
+                                >
+                                  {payInfo.shortLabel}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                  {STATUS_LABELS[tx.status]}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
                 {/* Kartu Mobile (iPhone) */}
                 <div className="md:hidden space-y-2.5">
-                  {report.transactions.map((tx) => (
-                    <Link
-                      key={tx.id}
-                      href={`/transaksi/${tx.id}`}
-                      className="block rounded-xl border border-slate-200 p-3.5 space-y-2 hover:border-amber-400"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-bold text-sm text-slate-900 truncate">
-                            {tx.renterName}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {tx.invoiceCode} • {formatDateShortID(tx.pickupAt)}
-                          </p>
+                  {filteredTransactions.map((tx) => {
+                    const payInfo = derivePaymentInfo(
+                      tx.paidAmount,
+                      tx.totalAmount
+                    );
+                    return (
+                      <Link
+                        key={tx.id}
+                        href={`/transaksi/${tx.id}`}
+                        className="block rounded-xl border border-slate-200 p-3.5 space-y-2 hover:border-amber-400"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-bold text-sm text-slate-900 truncate">
+                              {tx.renterName}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {tx.invoiceCode} • {formatDateShortID(tx.pickupAt)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${paymentBadgeClass(
+                                payInfo.status
+                              )}`}
+                            >
+                              {payInfo.shortLabel}
+                            </span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                              {STATUS_LABELS[tx.status]}
+                            </span>
+                          </div>
                         </div>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
-                          {STATUS_LABELS[tx.status]}
-                        </span>
-                      </div>
 
-                      <p className="text-xs text-slate-600 line-clamp-2">
-                        {tx.itemsSummary}
-                      </p>
+                        <p className="text-xs text-slate-600 line-clamp-2">
+                          {tx.itemsSummary}
+                        </p>
 
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                        <div>
-                          <p className="text-slate-400">Total</p>
-                          <p className="font-bold text-slate-900">
-                            {formatRupiah(tx.totalAmount)}
-                          </p>
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                          <div>
+                            <p className="text-slate-400">Total</p>
+                            <p className="font-bold text-slate-900">
+                              {formatRupiah(tx.totalAmount)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-400">Dibayar</p>
+                            <p className="font-bold text-emerald-700">
+                              {formatRupiah(tx.paidAmount)}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-slate-400">Sisa</p>
+                            <p
+                              className={`font-bold ${
+                                tx.remainingAmount > 0
+                                  ? "text-red-600"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {tx.remainingAmount > 0
+                                ? formatRupiah(tx.remainingAmount)
+                                : "Lunas"}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-slate-400">Dibayar</p>
-                          <p className="font-bold text-emerald-700">
-                            {formatRupiah(tx.paidAmount)}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-slate-400">Sisa</p>
-                          <p
-                            className={`font-bold ${
-                              tx.remainingAmount > 0
-                                ? "text-red-600"
-                                : "text-slate-500"
-                            }`}
-                          >
-                            {tx.remainingAmount > 0
-                              ? formatRupiah(tx.remainingAmount)
-                              : "Lunas"}
-                          </p>
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -1007,6 +1147,28 @@ export default function LaporanPage() {
               </div>
 
               <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Metode Bayar *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {EXPENSE_PAYMENT_METHODS.map((pm) => (
+                    <button
+                      key={pm}
+                      type="button"
+                      onClick={() => setExpPaymentMethod(pm)}
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-bold border transition ${
+                        expPaymentMethod === pm
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {pm}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Keterangan / Keperluan *
                 </label>
@@ -1024,15 +1186,22 @@ export default function LaporanPage() {
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Nominal (Rp) *
                 </label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  value={expAmount}
-                  onChange={(e) => setExpAmount(e.target.value)}
-                  placeholder="Contoh: 50000"
-                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 font-bold"
-                />
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={formatThousandsInput(expAmountDigits)}
+                    onChange={(e) =>
+                      setExpAmountDigits(e.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="50.000"
+                    className="w-full min-h-[46px] pl-10 pr-3.5 rounded-xl border border-slate-300 font-bold"
+                  />
+                </div>
               </div>
 
               <button

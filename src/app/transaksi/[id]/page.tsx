@@ -27,6 +27,7 @@ import {
 import type {
   CustomerFlag,
   GuaranteeType,
+  ItemPricingType,
   PaymentStatus,
   ReturnCondition,
   TransactionStatus,
@@ -94,6 +95,7 @@ interface TxDetail {
     itemNameSnapshot: string;
     subCategorySnapshot: string | null;
     brandSnapshot: string | null;
+    pricingTypeSnapshot?: ItemPricingType | null;
     dailyPriceSnapshot: number;
     qty: number;
     subtotal: number;
@@ -107,12 +109,14 @@ interface TxDetail {
 interface CheckinItemDraft {
   transactionItemId: string;
   itemName: string;
+  pricingTypeSnapshot: ItemPricingType;
+  isSale: boolean;
   qty: number;
   returnedQty: number;
   isCheckedIn: boolean;
   conditionStatus: ReturnCondition;
   conditionNote: string;
-  moveDamagedToMaintenance: boolean;
+  returnAction: "DIRTY" | "READY" | "DAMAGED";
   damagedUnitsCount: number;
 }
 
@@ -165,10 +169,23 @@ function TransaksiDetailContent() {
       const due = new Date(transaction.returnAt);
       const diffHours = (actualDate.getTime() - due.getTime()) / (1000 * 60 * 60);
       if (diffHours <= 2) return 0;
+
+      // Hanya alat sewa berbasis durasi (36 jam) yang menjadi dasar denda telat
+      const durationSubtotal =
+        transaction.bundles.reduce((s, b) => s + b.subtotal, 0) +
+        transaction.items
+          .filter(
+            (i) =>
+              !i.transactionBundleId &&
+              (i.pricingTypeSnapshot ?? "RENTAL_DURATION") === "RENTAL_DURATION"
+          )
+          .reduce((s, i) => s + i.subtotal, 0);
+
+      if (durationSubtotal <= 0) return 0;
       const basePerPeriod =
         transaction.priceMultiplier > 0
-          ? Math.round(transaction.rentalSubtotal / transaction.priceMultiplier)
-          : transaction.rentalSubtotal;
+          ? Math.round(durationSubtotal / transaction.priceMultiplier)
+          : durationSubtotal;
       const lateBlocks = Math.max(1, Math.ceil((diffHours - 2) / 36));
       return Math.round(lateBlocks * 0.5 * basePerPeriod);
     },
@@ -194,19 +211,28 @@ function TransaksiDetailContent() {
       setAdditionalPaid(String(initialRemaining + autoLateFee));
 
       setItemDrafts(
-        transaction.items.map((i) => ({
-          transactionItemId: i.id,
-          itemName: `${i.itemNameSnapshot}${
-            i.brandSnapshot ? ` (${i.brandSnapshot})` : ""
-          }`,
-          qty: i.qty,
-          returnedQty: i.qty,
-          isCheckedIn: true,
-          conditionStatus: "BAIK",
-          conditionNote: "",
-          moveDamagedToMaintenance: false,
-          damagedUnitsCount: 1,
-        }))
+        transaction.items.map((i) => {
+          const pricingType = (i.pricingTypeSnapshot ??
+            "RENTAL_DURATION") as ItemPricingType;
+          const isSale = pricingType === "SALE";
+          const defaultAction: "DIRTY" | "READY" | "DAMAGED" =
+            isSale || pricingType === "RENTAL_FLAT" ? "READY" : "DIRTY";
+          return {
+            transactionItemId: i.id,
+            itemName: `${i.itemNameSnapshot}${
+              i.brandSnapshot ? ` (${i.brandSnapshot})` : ""
+            }`,
+            pricingTypeSnapshot: pricingType,
+            isSale,
+            qty: i.qty,
+            returnedQty: isSale ? 0 : i.qty,
+            isCheckedIn: true,
+            conditionStatus: defaultAction === "DIRTY" ? "KOTOR" : "BAIK",
+            conditionNote: isSale ? "Barang jual / habis pakai" : "",
+            returnAction: defaultAction,
+            damagedUnitsCount: 1,
+          };
+        })
       );
       setCheckinOpen(true);
     },
@@ -375,15 +401,41 @@ function TransaksiDetailContent() {
           cleaningFee: Number(cleaningFee || 0),
           additionalPaid: Number(additionalPaid || 0),
           returnNotes,
-          items: itemDrafts.map((d) => ({
-            transactionItemId: d.transactionItemId,
-            returnedQty: d.returnedQty,
-            isCheckedIn: d.isCheckedIn,
-            conditionStatus: d.conditionStatus,
-            conditionNote: d.conditionNote || null,
-            moveDamagedToMaintenance: d.moveDamagedToMaintenance,
-            damagedUnitsCount: d.damagedUnitsCount,
-          })),
+          items: itemDrafts.map((d) => {
+            if (d.isSale || d.returnedQty <= 0) {
+              return {
+                transactionItemId: d.transactionItemId,
+                returnedQty: d.returnedQty,
+                isCheckedIn: d.isCheckedIn,
+                conditionStatus: d.conditionStatus,
+                conditionNote: d.conditionNote || null,
+                dirtyUnitsCount: 0,
+                damagedUnitsCount: 0,
+              };
+            }
+            const dmgCount =
+              d.returnAction === "DAMAGED"
+                ? Math.min(d.returnedQty, Math.max(1, d.damagedUnitsCount))
+                : 0;
+            const remainder = Math.max(0, d.returnedQty - dmgCount);
+            const dirtyCount =
+              d.returnAction === "DIRTY"
+                ? d.returnedQty
+                : d.returnAction === "DAMAGED" &&
+                  d.pricingTypeSnapshot === "RENTAL_DURATION"
+                ? remainder
+                : 0;
+
+            return {
+              transactionItemId: d.transactionItemId,
+              returnedQty: d.returnedQty,
+              isCheckedIn: d.isCheckedIn,
+              conditionStatus: d.conditionStatus,
+              conditionNote: d.conditionNote || null,
+              dirtyUnitsCount: dirtyCount,
+              damagedUnitsCount: dmgCount,
+            };
+          }),
         }),
       });
       if (res.ok) {
@@ -779,8 +831,13 @@ function TransaksiDetailContent() {
                       </p>
                       <p className="text-[11px] text-gray-600">
                         {extra ? `${extra} • ` : ""}
-                        {formatRupiah(item.dailyPriceSnapshot)}/36j ×{" "}
-                        {tx.priceMultiplier ?? 1}
+                        {item.pricingTypeSnapshot === "SALE"
+                          ? `${formatRupiah(item.dailyPriceSnapshot)}/pcs (beli)`
+                          : item.pricingTypeSnapshot === "RENTAL_FLAT"
+                          ? `${formatRupiah(item.dailyPriceSnapshot)}/flat`
+                          : `${formatRupiah(item.dailyPriceSnapshot)}/36j × ${
+                              tx.priceMultiplier ?? 1
+                            }`}
                       </p>
                     </div>
                     <span className="col-span-2 text-center font-medium text-slate-700">
@@ -924,125 +981,253 @@ function TransaksiDetailContent() {
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Checklist Kelengkapan &amp; Kondisi Alat
-                </h3>
-                {itemDrafts.map((draft, idx) => (
-                  <div
-                    key={draft.transactionItemId}
-                    className="rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = [...itemDrafts];
-                          next[idx] = {
-                            ...next[idx],
-                            isCheckedIn: !next[idx].isCheckedIn,
-                          };
-                          setItemDrafts(next);
-                        }}
-                        className="flex items-center gap-2.5 text-left font-bold text-sm text-slate-900 min-h-[40px]"
-                      >
-                        {draft.isCheckedIn ? (
-                          <CheckSquare className="w-5 h-5 text-amber-600 shrink-0" />
-                        ) : (
-                          <Square className="w-5 h-5 text-slate-400 shrink-0" />
-                        )}
-                        <span>
-                          {draft.qty}x {draft.itemName}
-                        </span>
-                      </button>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Checklist &amp; Status Alat Kembali
+                  </h3>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setItemDrafts((prev) =>
+                          prev.map((d) =>
+                            d.isSale
+                              ? d
+                              : {
+                                  ...d,
+                                  returnAction: "DIRTY",
+                                  conditionStatus: "KOTOR",
+                                }
+                          )
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold"
+                    >
+                      Semua Belum Cuci
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setItemDrafts((prev) =>
+                          prev.map((d) =>
+                            d.isSale
+                              ? d
+                              : {
+                                  ...d,
+                                  returnAction: "READY",
+                                  conditionStatus: "BAIK",
+                                }
+                          )
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-[11px] font-bold"
+                    >
+                      Semua Langsung Ready
+                    </button>
+                  </div>
+                </div>
+                {itemDrafts.map((draft, idx) =>
+                  draft.isSale ? (
+                    <div
+                      key={draft.transactionItemId}
+                      className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-bold text-slate-900">
+                        {draft.qty}x {draft.itemName}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold shrink-0">
+                        Barang Jual (Tidak Kembali)
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      key={draft.transactionItemId}
+                      className="rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...itemDrafts];
+                            next[idx] = {
+                              ...next[idx],
+                              isCheckedIn: !next[idx].isCheckedIn,
+                            };
+                            setItemDrafts(next);
+                          }}
+                          className="flex items-center gap-2.5 text-left font-bold text-sm text-slate-900 min-h-[40px]"
+                        >
+                          {draft.isCheckedIn ? (
+                            <CheckSquare className="w-5 h-5 text-amber-600 shrink-0" />
+                          ) : (
+                            <Square className="w-5 h-5 text-slate-400 shrink-0" />
+                          )}
+                          <span>
+                            {draft.qty}x {draft.itemName}
+                          </span>
+                        </button>
 
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span>Kembali:</span>
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <span>Kembali:</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={draft.qty}
+                            value={draft.returnedQty}
+                            onChange={(e) => {
+                              const next = [...itemDrafts];
+                              next[idx] = {
+                                ...next[idx],
+                                returnedQty: Math.min(
+                                  draft.qty,
+                                  Math.max(0, Number(e.target.value))
+                                ),
+                              };
+                              setItemDrafts(next);
+                            }}
+                            className="w-14 min-h-[38px] text-center rounded-lg border border-slate-300 font-bold"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Pilih Status Tujuan Stok Setelah Kembali */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...itemDrafts];
+                            next[idx] = {
+                              ...next[idx],
+                              returnAction: "DIRTY",
+                              conditionStatus: "KOTOR",
+                            };
+                            setItemDrafts(next);
+                          }}
+                          className={`min-h-[38px] px-2 rounded-xl text-[11px] font-bold border transition ${
+                            draft.returnAction === "DIRTY"
+                              ? "bg-amber-500 text-white border-amber-500"
+                              : "bg-amber-50 text-amber-900 border-amber-200"
+                          }`}
+                        >
+                          Belum Dicuci
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...itemDrafts];
+                            next[idx] = {
+                              ...next[idx],
+                              returnAction: "READY",
+                              conditionStatus: "BAIK",
+                            };
+                            setItemDrafts(next);
+                          }}
+                          className={`min-h-[38px] px-2 rounded-xl text-[11px] font-bold border transition ${
+                            draft.returnAction === "READY"
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          }`}
+                        >
+                          Langsung Ready
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...itemDrafts];
+                            next[idx] = {
+                              ...next[idx],
+                              returnAction: "DAMAGED",
+                              conditionStatus: "RUSAK",
+                            };
+                            setItemDrafts(next);
+                          }}
+                          className={`min-h-[38px] px-2 rounded-xl text-[11px] font-bold border transition ${
+                            draft.returnAction === "DAMAGED"
+                              ? "bg-red-600 text-white border-red-600"
+                              : "bg-red-50 text-red-700 border-red-200"
+                          }`}
+                        >
+                          Ada yg Rusak
+                        </button>
+                      </div>
+
+                      {draft.returnAction === "DAMAGED" && (
+                        <div className="flex items-center justify-between gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-xs text-red-900">
+                          <span className="font-semibold">
+                            Jumlah unit rusak (sisanya otomatis{" "}
+                            {draft.pricingTypeSnapshot === "RENTAL_FLAT"
+                              ? "Ready"
+                              : "Belum Dicuci"}
+                            ):
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={Math.max(1, draft.returnedQty)}
+                            value={draft.damagedUnitsCount}
+                            onChange={(e) => {
+                              const next = [...itemDrafts];
+                              next[idx] = {
+                                ...next[idx],
+                                damagedUnitsCount: Math.min(
+                                  Math.max(1, draft.returnedQty),
+                                  Math.max(1, Number(e.target.value))
+                                ),
+                              };
+                              setItemDrafts(next);
+                            }}
+                            className="w-14 min-h-[36px] text-center rounded-lg border border-red-300 bg-white font-bold"
+                          />
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={draft.conditionStatus}
+                          onChange={(e) => {
+                            const val = e.target.value as ReturnCondition;
+                            const next = [...itemDrafts];
+                            next[idx] = {
+                              ...next[idx],
+                              conditionStatus: val,
+                              returnAction:
+                                val === "RUSAK"
+                                  ? "DAMAGED"
+                                  : val === "KOTOR"
+                                  ? "DIRTY"
+                                  : next[idx].returnAction,
+                            };
+                            setItemDrafts(next);
+                          }}
+                          className="min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+                        >
+                          {(Object.keys(CONDITION_LABELS) as ReturnCondition[]).map(
+                            (c) => (
+                              <option key={c} value={c}>
+                                {CONDITION_LABELS[c]}
+                              </option>
+                            )
+                          )}
+                        </select>
+
                         <input
-                          type="number"
-                          min={0}
-                          max={draft.qty}
-                          value={draft.returnedQty}
+                          type="text"
+                          value={draft.conditionNote}
                           onChange={(e) => {
                             const next = [...itemDrafts];
                             next[idx] = {
                               ...next[idx],
-                              returnedQty: Math.min(
-                                draft.qty,
-                                Math.max(0, Number(e.target.value))
-                              ),
+                              conditionNote: e.target.value,
                             };
                             setItemDrafts(next);
                           }}
-                          className="w-14 min-h-[38px] text-center rounded-lg border border-slate-300 font-bold"
+                          placeholder="Catatan kondisi (misal: frame patah)"
+                          className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-xs"
                         />
                       </div>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <select
-                        value={draft.conditionStatus}
-                        onChange={(e) => {
-                          const val = e.target.value as ReturnCondition;
-                          const next = [...itemDrafts];
-                          next[idx] = {
-                            ...next[idx],
-                            conditionStatus: val,
-                            moveDamagedToMaintenance:
-                              val === "RUSAK" || val === "KOTOR",
-                          };
-                          setItemDrafts(next);
-                        }}
-                        className="min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
-                      >
-                        {(Object.keys(CONDITION_LABELS) as ReturnCondition[]).map(
-                          (c) => (
-                            <option key={c} value={c}>
-                              {CONDITION_LABELS[c]}
-                            </option>
-                          )
-                        )}
-                      </select>
-
-                      <input
-                        type="text"
-                        value={draft.conditionNote}
-                        onChange={(e) => {
-                          const next = [...itemDrafts];
-                          next[idx] = {
-                            ...next[idx],
-                            conditionNote: e.target.value,
-                          };
-                          setItemDrafts(next);
-                        }}
-                        placeholder="Catatan kondisi (misal: frame patah)"
-                        className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-xs"
-                      />
-                    </div>
-
-                    {(draft.conditionStatus === "RUSAK" ||
-                      draft.conditionStatus === "KOTOR") && (
-                      <label className="flex items-center gap-2 text-xs text-amber-900 bg-amber-50 p-2 rounded-xl border border-amber-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={draft.moveDamagedToMaintenance}
-                          onChange={(e) => {
-                            const next = [...itemDrafts];
-                            next[idx] = {
-                              ...next[idx],
-                              moveDamagedToMaintenance: e.target.checked,
-                            };
-                            setItemDrafts(next);
-                          }}
-                          className="w-4 h-4 accent-amber-600"
-                        />
-                        <span>
-                          Pindahkan {draft.damagedUnitsCount} unit ke stok
-                          Maintenance/Cuci
-                        </span>
-                      </label>
-                    )}
-                  </div>
-                ))}
+                  )
+                )}
               </div>
 
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">

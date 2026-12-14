@@ -87,10 +87,11 @@ export async function GET() {
     }),
     prisma.item.findMany({
       where: { isActive: true },
-      select: { totalStock: true, maintenanceStock: true },
+      select: { totalStock: true, dirtyStock: true, damagedStock: true },
     }),
     prisma.transactionItem.aggregate({
       where: {
+        pricingTypeSnapshot: { not: "SALE" },
         transaction: { status: TransactionStatus.SEDANG_DISEWA },
       },
       _sum: { qty: true },
@@ -98,9 +99,13 @@ export async function GET() {
   ]);
 
   const totalUnits = items.reduce((acc, i) => acc + i.totalStock, 0);
-  const maintenanceUnits = items.reduce((acc, i) => acc + i.maintenanceStock, 0);
+  const dirtyUnits = items.reduce((acc, i) => acc + i.dirtyStock, 0);
+  const damagedUnits = items.reduce((acc, i) => acc + i.damagedStock, 0);
   const rentedUnits = activeRentedItems._sum.qty ?? 0;
-  const readyUnits = Math.max(0, totalUnits - maintenanceUnits - rentedUnits);
+  const readyUnits = Math.max(
+    0,
+    totalUnits - dirtyUnits - damagedUnits - rentedUnits
+  );
 
   return NextResponse.json({
     summary: {
@@ -117,7 +122,8 @@ export async function GET() {
         totalUnits,
         readyUnits,
         rentedUnits,
-        maintenanceUnits,
+        dirtyUnits,
+        damagedUnits,
       },
     },
     pickupToday,

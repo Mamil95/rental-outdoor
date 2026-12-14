@@ -53,7 +53,8 @@ interface DashboardData {
       totalUnits: number;
       readyUnits: number;
       rentedUnits: number;
-      maintenanceUnits: number;
+      dirtyUnits: number;
+      damagedUnits: number;
     };
   };
   pickupToday: DashboardTx[];
@@ -254,39 +255,57 @@ export default function DashboardPage() {
         </section>
 
         {/* Kondisi Stok Alat Ringkas */}
-        <Link
-          href="/inventaris"
-          className="block rounded-2xl bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-slate-300 transition"
-        >
-          <div className="flex items-center justify-between mb-2.5">
+        <section className="rounded-2xl bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <Link
+            href="/inventaris"
+            className="flex items-center justify-between mb-2.5 hover:opacity-80"
+          >
             <span className="text-xs font-semibold text-slate-500">
               Ringkasan Stok Alat ({s?.stockSummary.totalUnits ?? 0} unit)
             </span>
             <span className="text-xs font-semibold text-slate-400 flex items-center gap-0.5">
               Inventaris <ChevronRight className="w-3.5 h-3.5" />
             </span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-emerald-50/80 py-2 px-1">
+          </Link>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            <Link
+              href="/inventaris"
+              className="rounded-xl bg-emerald-50/80 hover:bg-emerald-100/80 py-2 px-1 transition"
+            >
               <p className="text-base font-bold text-emerald-700">
                 {s?.stockSummary.readyUnits ?? 0}
               </p>
               <p className="text-[11px] text-emerald-700 font-medium">Ready</p>
-            </div>
-            <div className="rounded-xl bg-blue-50/80 py-2 px-1">
+            </Link>
+            <Link
+              href="/inventaris"
+              className="rounded-xl bg-blue-50/80 hover:bg-blue-100/80 py-2 px-1 transition"
+            >
               <p className="text-base font-bold text-blue-700">
                 {s?.stockSummary.rentedUnits ?? 0}
               </p>
               <p className="text-[11px] text-blue-700 font-medium">Disewa</p>
-            </div>
-            <div className="rounded-xl bg-amber-50/80 py-2 px-1">
+            </Link>
+            <Link
+              href="/inventaris?filter=dirty"
+              className="rounded-xl bg-amber-50/80 hover:bg-amber-100/80 py-2 px-1 transition"
+            >
               <p className="text-base font-bold text-amber-700">
-                {s?.stockSummary.maintenanceUnits ?? 0}
+                {s?.stockSummary.dirtyUnits ?? 0}
               </p>
-              <p className="text-[11px] text-amber-700 font-medium">Maint.</p>
-            </div>
+              <p className="text-[11px] text-amber-700 font-medium">Blm Cuci</p>
+            </Link>
+            <Link
+              href="/inventaris?filter=damaged"
+              className="rounded-xl bg-red-50/80 hover:bg-red-100/80 py-2 px-1 transition"
+            >
+              <p className="text-base font-bold text-red-700">
+                {s?.stockSummary.damagedUnits ?? 0}
+              </p>
+              <p className="text-[11px] text-red-700 font-medium">Rusak</p>
+            </Link>
           </div>
-        </Link>
+        </section>
 
         {/* Daftar Overdue (Jika Ada) */}
         {data && data.overdueList.length > 0 && (

@@ -1,4 +1,4 @@
-import { Prisma, TransactionStatus } from "@prisma/client";
+import { ItemPricingType, Prisma, TransactionStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 
 export interface ItemAvailability {
@@ -9,9 +9,12 @@ export interface ItemAvailability {
   categoryName: string;
   subCategory: string | null;
   brand: string | null;
+  pricingType: ItemPricingType;
   dailyPrice: number;
   totalStock: number;
-  maintenanceStock: number;
+  dirtyStock: number;
+  damagedStock: number;
+  dirtyBlocked: boolean;
   usableStock: number;
   bookedInRange: number;
   availableStock: number;
@@ -67,6 +70,7 @@ export async function getAvailabilityForRange(
     }),
     prisma.transactionItem.findMany({
       where: {
+        pricingTypeSnapshot: { not: ItemPricingType.SALE },
         transaction: {
           id: excludeTransactionId ? { not: excludeTransactionId } : undefined,
           status: {
@@ -110,10 +114,16 @@ export async function getAvailabilityForRange(
   }
 
   const itemAvailabilityMap = new Map<string, number>();
+  // Opsi B: Belum Dicuci menahan stok jika diambil < 48 jam dari sekarang; Rusak selalu menahan semua tanggal
+  const isNearTerm = pickupAt.getTime() - now.getTime() < 48 * 60 * 60 * 1000;
 
   const itemResults: ItemAvailability[] = items.map((item) => {
-    const usableStock = Math.max(0, item.totalStock - item.maintenanceStock);
-    const bookedInRange = bookedByItem.get(item.id) ?? 0;
+    const isSale = item.pricingType === ItemPricingType.SALE;
+    const blockedByCondition = isSale
+      ? item.damagedStock
+      : item.damagedStock + (isNearTerm ? item.dirtyStock : 0);
+    const usableStock = Math.max(0, item.totalStock - blockedByCondition);
+    const bookedInRange = isSale ? 0 : bookedByItem.get(item.id) ?? 0;
     const availableStock = Math.max(0, usableStock - bookedInRange);
     itemAvailabilityMap.set(item.id, availableStock);
 
@@ -125,9 +135,12 @@ export async function getAvailabilityForRange(
       categoryName: item.category.name,
       subCategory: item.subCategory,
       brand: item.brand,
+      pricingType: item.pricingType,
       dailyPrice: item.dailyPrice,
       totalStock: item.totalStock,
-      maintenanceStock: item.maintenanceStock,
+      dirtyStock: item.dirtyStock,
+      damagedStock: item.damagedStock,
+      dirtyBlocked: !isSale && isNearTerm && item.dirtyStock > 0,
       usableStock,
       bookedInRange,
       availableStock,
@@ -209,8 +222,10 @@ export async function validateAndLockStockInTx(
     select: {
       id: true,
       name: true,
+      pricingType: true,
       totalStock: true,
-      maintenanceStock: true,
+      dirtyStock: true,
+      damagedStock: true,
       isActive: true,
     },
   });
@@ -221,6 +236,7 @@ export async function validateAndLockStockInTx(
   const overlappingRows = await tx.transactionItem.findMany({
     where: {
       itemId: { in: itemIds },
+      pricingTypeSnapshot: { not: ItemPricingType.SALE },
       transaction: {
         id: excludeTransactionId ? { not: excludeTransactionId } : undefined,
         status: {
@@ -261,19 +277,41 @@ export async function validateAndLockStockInTx(
     }
   }
 
+  const isNearTerm = pickupAt.getTime() - now.getTime() < 48 * 60 * 60 * 1000;
+
   for (const [itemId, neededQty] of requiredByItemId.entries()) {
     const item = itemMap.get(itemId);
     if (!item || !item.isActive) {
       throw new Error("Salah satu alat yang dipilih tidak ditemukan atau nonaktif.");
     }
-    const usable = Math.max(0, item.totalStock - item.maintenanceStock);
-    const booked = bookedByItem.get(itemId) ?? 0;
+    const isSale = item.pricingType === ItemPricingType.SALE;
+    const blockedByCondition = isSale
+      ? item.damagedStock
+      : item.damagedStock + (isNearTerm ? item.dirtyStock : 0);
+    const usable = Math.max(0, item.totalStock - blockedByCondition);
+    const booked = isSale ? 0 : bookedByItem.get(itemId) ?? 0;
     const available = Math.max(0, usable - booked);
 
     if (neededQty > available) {
+      const notes: string[] = [];
+      if (!isSale && isNearTerm && item.dirtyStock > 0) {
+        notes.push(`belum dicuci ${item.dirtyStock}`);
+      }
+      if (item.damagedStock > 0) {
+        notes.push(`rusak ${item.damagedStock}`);
+      }
+      const extraInfo = notes.length > 0 ? `, ${notes.join(", ")}` : "";
       throw new Error(
-        `Stok "${item.name}" tidak mencukupi pada tanggal tersebut (dibutuhkan ${neededQty}, tersedia ${available}).`
+        `Stok "${item.name}" tidak mencukupi (dibutuhkan ${neededQty}, tersedia ${available}${extraInfo}).`
       );
+    }
+
+    // Barang jual / refill langsung memotong total stok fisik secara permanen
+    if (isSale && neededQty > 0) {
+      await tx.item.update({
+        where: { id: itemId },
+        data: { totalStock: { decrement: neededQty } },
+      });
     }
   }
 }
