@@ -57,6 +57,7 @@ model User {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   transactions Transaction[]
+  expenses     Expense[]
 
   @@map("users")
 }
@@ -219,4 +220,21 @@ model TransactionItem {
   @@index([transactionId])
   @@index([itemId])
   @@map("transaction_items")
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  expenseDate DateTime
+  category    String
+  description String   @db.Text
+  amount      Int
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([expenseDate])
+  @@index([category])
+  @@map("expenses")
 }

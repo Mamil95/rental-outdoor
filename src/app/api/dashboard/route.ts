@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { TransactionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth";
+import { getWibMonthRange } from "@/lib/reports";
 
 export async function GET() {
   const { errorResponse } = await requireApiSession();
@@ -14,7 +15,8 @@ export async function GET() {
   const endOfToday = new Date(now);
   endOfToday.setHours(23, 59, 59, 999);
 
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const { startUtc: startOfWibMonth, endExclusiveUtc: endOfWibMonth } =
+    getWibMonthRange();
 
   const [
     pickupToday,
@@ -70,7 +72,7 @@ export async function GET() {
     prisma.transaction.aggregate({
       where: {
         status: { not: TransactionStatus.DIBATALKAN },
-        createdAt: { gte: startOfMonth },
+        pickupAt: { gte: startOfWibMonth, lt: endOfWibMonth },
       },
       _sum: { totalAmount: true, paidAmount: true },
     }),

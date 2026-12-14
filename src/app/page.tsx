@@ -232,17 +232,25 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Omzet Bulan Ini
-            </p>
+          <Link
+            href="/laporan"
+            className="rounded-2xl bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-amber-300 transition active:scale-[0.98]"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">
+                Omzet Bulan Ini
+              </p>
+              <span className="text-[10px] font-semibold text-amber-600 flex items-center shrink-0">
+                Laporan <ChevronRight className="w-3 h-3" />
+              </span>
+            </div>
             <p className="text-lg sm:text-2xl font-bold text-amber-600 mt-1 truncate">
               {s ? formatRupiah(s.monthRevenueTotal) : "Rp 0"}
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               Masuk: {s ? formatRupiah(s.monthRevenuePaid) : "Rp 0"}
             </p>
-          </div>
+          </Link>
         </section>
 
         {/* Kondisi Stok Alat Ringkas */}

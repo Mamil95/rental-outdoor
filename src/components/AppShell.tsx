@@ -10,6 +10,7 @@ import {
   Users,
   LogOut,
   PlusCircle,
+  BarChart3,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -109,6 +110,22 @@ export default function AppShell({
               </Link>
             );
           })}
+
+          <Link
+            href="/laporan"
+            className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-3 text-sm transition-colors ${
+              isActive("/laporan")
+                ? "bg-slate-900 text-white font-semibold shadow-sm"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium"
+            }`}
+          >
+            <BarChart3
+              className={`w-4 h-4 shrink-0 ${
+                isActive("/laporan") ? "text-amber-400" : "text-slate-400"
+              }`}
+            />
+            <span>Laporan</span>
+          </Link>
         </nav>
 
         <div className="p-4 border-t border-slate-100 space-y-2.5">
@@ -164,6 +181,18 @@ export default function AppShell({
                   <span>Sewa Baru</span>
                 </Link>
               )}
+              <Link
+                href="/laporan"
+                title="Laporan & Keuangan"
+                className={`md:hidden min-h-[40px] px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+                  isActive("/laporan")
+                    ? "bg-slate-900 text-amber-400"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>Laporan</span>
+              </Link>
               <button
                 onClick={handleLogout}
                 disabled={loggingOut}
