@@ -3,10 +3,13 @@ import {
   formatDurationBadge,
   formatRupiah,
   GUARANTEE_LABELS,
+  normalizeWhatsapp,
   PAYMENT_STATUS_LABELS,
   STATUS_LABELS,
   STORE_INFO,
 } from "./format";
+
+export { normalizeWhatsapp };
 import type {
   GuaranteeType,
   PaymentStatus,
@@ -132,5 +135,6 @@ export function buildWhatsAppReceiptUrl(tx: ReceiptData): string {
   );
 
   const message = encodeURIComponent(lines.join("\n"));
-  return `https://wa.me/${tx.customerWhatsapp}?text=${message}`;
+  const targetPhone = normalizeWhatsapp(tx.customerWhatsapp);
+  return `https://wa.me/${targetPhone}?text=${message}`;
 }

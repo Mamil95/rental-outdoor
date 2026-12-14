@@ -23,6 +23,7 @@ import {
 interface DashboardTx {
   id: string;
   invoiceCode: string;
+  renterName?: string | null;
   pickupAt: string;
   returnAt: string;
   guaranteeType: keyof typeof GUARANTEE_LABELS;
@@ -297,7 +298,7 @@ export default function DashboardPage() {
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-slate-900 text-sm">
-                          {tx.customer.name}
+                          {tx.renterName?.trim() || tx.customer.name}
                         </span>
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-semibold">
                           {tx.invoiceCode}
@@ -314,7 +315,9 @@ export default function DashboardPage() {
                     <div className="flex items-center gap-2 shrink-0">
                       <a
                         href={`https://wa.me/${tx.customer.whatsapp}?text=${encodeURIComponent(
-                          `Halo Kak ${tx.customer.name}, mengingatkan jadwal pengembalian alat TKTDW ADVENTURE (${tx.invoiceCode}) sudah melewati waktu kembali. Mohon konfirmasinya ya.`
+                          `Halo Kak ${
+                            tx.renterName?.trim() || tx.customer.name
+                          }, mengingatkan jadwal pengembalian alat TKTDW ADVENTURE (${tx.invoiceCode}) sudah melewati waktu kembali. Mohon konfirmasinya ya.`
                         )}`}
                         target="_blank"
                         rel="noreferrer"
@@ -370,7 +373,7 @@ export default function DashboardPage() {
                           href={`/transaksi/${tx.id}`}
                           className="font-bold text-slate-900 text-sm"
                         >
-                          {tx.customer.name}
+                          {tx.renterName?.trim() || tx.customer.name}
                         </Link>
                         <p className="text-xs text-slate-500">
                           {tx.invoiceCode} • {formatDateShortID(tx.pickupAt)}
@@ -435,7 +438,7 @@ export default function DashboardPage() {
                           href={`/transaksi/${tx.id}`}
                           className="font-bold text-slate-900 text-sm"
                         >
-                          {tx.customer.name}
+                          {tx.renterName?.trim() || tx.customer.name}
                         </Link>
                         <p className="text-xs text-slate-500">
                           {tx.invoiceCode} • {formatDateShortID(tx.returnAt)}

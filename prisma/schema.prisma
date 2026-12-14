@@ -142,6 +142,7 @@ model Transaction {
   id              String            @id @default(cuid())
   invoiceCode     String            @unique
   customerId      String
+  renterName      String?
   createdById     String?
   pickupAt        DateTime
   returnAt        DateTime

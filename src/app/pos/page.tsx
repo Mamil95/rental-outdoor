@@ -118,6 +118,7 @@ export default function PosPage() {
   const [matchedCustomer, setMatchedCustomer] = useState<CustomerLookup | null>(
     null
   );
+  const [lastLookupWa, setLastLookupWa] = useState("");
   const [lookingUpCustomer, setLookingUpCustomer] = useState(false);
   const [guaranteeType, setGuaranteeType] = useState<GuaranteeType>("KTP");
   const [guaranteeNote, setGuaranteeNote] = useState("");
@@ -186,24 +187,32 @@ export default function PosPage() {
     setPriceMultiplier(1 + (nextPeriods - 1) * 0.5);
   }
 
-  // Auto lookup pelanggan saat nomor WhatsApp diketik
-  useEffect(() => {
-    const normalized = normalizeWhatsapp(whatsapp);
-    if (normalized.length < 9) {
-      setMatchedCustomer(null);
-      return;
-    }
-    const timer = setTimeout(async () => {
+  const lookupCustomerByWa = useCallback(
+    async (rawWa: string, force = false) => {
+      const normalized = normalizeWhatsapp(rawWa);
+      if (normalized.length < 9) {
+        setMatchedCustomer(null);
+        setLastLookupWa("");
+        return;
+      }
+      if (!force && normalized === lastLookupWa) return;
+
       setLookingUpCustomer(true);
       try {
         const res = await fetch(
-          `/api/customers?lookup=${encodeURIComponent(normalized)}`
+          `/api/customers?lookup=${encodeURIComponent(normalized)}`,
+          { cache: "no-store" }
         );
         if (res.ok) {
           const data = await res.json();
+          setLastLookupWa(normalized);
           if (data.customer) {
             setMatchedCustomer(data.customer);
-            setCustomerName(data.customer.name);
+            setCustomerName((prev) =>
+              !prev.trim() || normalized !== lastLookupWa
+                ? data.customer.name
+                : prev
+            );
           } else {
             setMatchedCustomer(null);
           }
@@ -211,10 +220,24 @@ export default function PosPage() {
       } finally {
         setLookingUpCustomer(false);
       }
+    },
+    [lastLookupWa]
+  );
+
+  // Auto lookup pelanggan saat nomor WhatsApp diketik (debounce)
+  useEffect(() => {
+    const normalized = normalizeWhatsapp(whatsapp);
+    if (normalized.length < 9) {
+      setMatchedCustomer(null);
+      setLastLookupWa("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      lookupCustomerByWa(whatsapp);
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [whatsapp]);
+  }, [whatsapp, lookupCustomerByWa]);
 
   // Daftar kategori unik dari item yang tersedia
   const categoryOptions = useMemo(() => {
@@ -852,6 +875,7 @@ export default function PosPage() {
                   required
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
+                  onBlur={() => lookupCustomerByWa(whatsapp, true)}
                   placeholder="081234567890"
                   className="w-full min-h-[48px] px-3.5 rounded-xl border border-charcoal-300"
                 />
@@ -859,10 +883,42 @@ export default function PosPage() {
                   <Loader2 className="w-4 h-4 animate-spin text-charcoal-400 absolute right-3 top-1/2 -translate-y-1/2" />
                 )}
               </div>
+              {matchedCustomer && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span
+                    className={`font-bold px-2 py-0.5 rounded-full border ${
+                      matchedCustomer.flag === "BLACKLIST"
+                        ? "bg-red-100 text-red-700 border-red-300"
+                        : matchedCustomer.flag === "SERING_TELAT"
+                        ? "bg-amber-100 text-amber-800 border-amber-300"
+                        : matchedCustomer.flag === "AMAN_LANGGANAN"
+                        ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                        : "bg-slate-100 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    {matchedCustomer.flag === "BLACKLIST"
+                      ? "BLACKLIST"
+                      : matchedCustomer.flag === "SERING_TELAT"
+                      ? "SERING TELAT"
+                      : matchedCustomer.flag === "AMAN_LANGGANAN"
+                      ? "LANGGANAN"
+                      : "TERDAFTAR"}{" "}
+                    • {matchedCustomer._count?.transactions ?? 0}x sewa
+                  </span>
+                  <span className="text-charcoal-500">
+                    Profil WA: <strong>{matchedCustomer.name}</strong>
+                  </span>
+                  {matchedCustomer.notes && matchedCustomer.flag === "NORMAL" && (
+                    <span className="text-charcoal-600 italic">
+                      ({matchedCustomer.notes})
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-charcoal-600 mb-1">
-                Nama Lengkap Penyewa *
+                Nama Penyewa (Untuk Nota Ini) *
               </label>
               <input
                 type="text"
@@ -872,6 +928,15 @@ export default function PosPage() {
                 placeholder="Nama sesuai kartu identitas"
                 className="w-full min-h-[48px] px-3.5 rounded-xl border border-charcoal-300"
               />
+              {matchedCustomer &&
+                customerName.trim() &&
+                customerName.trim().toLowerCase() !==
+                  matchedCustomer.name.trim().toLowerCase() && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 font-medium">
+                    Akan tercatat sebagai sub-nama pesanan (profil WA tetap:{" "}
+                    <strong>{matchedCustomer.name}</strong>).
+                  </p>
+                )}
             </div>
           </div>
 

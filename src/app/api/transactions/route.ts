@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
   if (q) {
     whereFilter.OR = [
       { invoiceCode: { contains: q } },
+      { renterName: { contains: q } },
       { customer: { name: { contains: q } } },
       { customer: { whatsapp: { contains: normalizeWhatsapp(q) || q } } },
     ];
@@ -190,11 +191,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Ambil master data & upsert pelanggan DI LUAR interactive transaction agar koneksi kunci cepat & anti-timeout
+    // 1. Ambil master data & cari/buat pelanggan murni berbasis nomor WA DI LUAR interactive transaction
     const itemIds = cartItems.map((i) => i.itemId);
     const bundleIds = cartBundles.map((b) => b.bundleId);
 
-    const [dbItems, dbBundles, customer] = await Promise.all([
+    const [dbItems, dbBundles, existingCustomer] = await Promise.all([
       itemIds.length > 0
         ? prisma.item.findMany({ where: { id: { in: itemIds }, isActive: true } })
         : Promise.resolve([]),
@@ -204,12 +205,18 @@ export async function POST(request: NextRequest) {
             include: { bundleItems: { include: { item: true } } },
           })
         : Promise.resolve([]),
-      prisma.customer.upsert({
+      prisma.customer.findUnique({
         where: { whatsapp: customerWhatsapp },
-        update: { name: customerName },
-        create: { name: customerName, whatsapp: customerWhatsapp },
       }),
     ]);
+
+    const customer =
+      existingCustomer ??
+      (await prisma.customer.upsert({
+        where: { whatsapp: customerWhatsapp },
+        update: {},
+        create: { name: customerName, whatsapp: customerWhatsapp },
+      }));
 
     const dbItemMap = new Map(dbItems.map((i) => [i.id, i]));
     const dbBundleMap = new Map(dbBundles.map((b) => [b.id, b]));
@@ -303,6 +310,7 @@ export async function POST(request: NextRequest) {
           data: {
             invoiceCode: generateInvoiceCode(),
             customerId: customer.id,
+            renterName: customerName,
             createdById: session.userId,
             pickupAt,
             returnAt,

@@ -37,13 +37,20 @@ export async function GET(request: NextRequest) {
         ? [
             { name: { contains: q } },
             { whatsapp: { contains: normalizeWhatsapp(q) || q } },
+            { transactions: { some: { renterName: { contains: q } } } },
           ]
         : undefined,
     },
     include: {
       transactions: {
         where: { status: { not: TransactionStatus.DIBATALKAN } },
-        select: { id: true, totalAmount: true, createdAt: true, status: true },
+        select: {
+          id: true,
+          renterName: true,
+          totalAmount: true,
+          createdAt: true,
+          status: true,
+        },
         orderBy: { createdAt: "desc" },
       },
     },
@@ -52,12 +59,20 @@ export async function GET(request: NextRequest) {
 
   const enriched = customers.map((c) => {
     const totalSpent = c.transactions.reduce((sum, t) => sum + t.totalAmount, 0);
+    const subNameSet = new Set<string>();
+    for (const t of c.transactions) {
+      const rn = t.renterName?.trim();
+      if (rn && rn.toLowerCase() !== c.name.trim().toLowerCase()) {
+        subNameSet.add(rn);
+      }
+    }
     return {
       id: c.id,
       name: c.name,
       whatsapp: c.whatsapp,
       flag: c.flag,
       notes: c.notes,
+      subNames: Array.from(subNameSet),
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
       transactionCount: c.transactions.length,

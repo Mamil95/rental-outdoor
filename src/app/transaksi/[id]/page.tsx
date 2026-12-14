@@ -7,16 +7,23 @@ import AppShell from "@/components/AppShell";
 import {
   CONDITION_LABELS,
   formatDateTimeID,
+  formatDateTimeWIB,
   formatDurationBadge,
   formatRupiah,
+  formatStoreWhatsappDisplay,
   GUARANTEE_LABELS,
+  normalizeWhatsapp,
   PAYMENT_STATUS_LABELS,
   STATUS_LABELS,
   STORE_INFO,
   toLocalDatetimeInputValue,
 } from "@/lib/format";
 import { buildWhatsAppReceiptUrl } from "@/lib/whatsapp";
-import { generateReceiptPngFile } from "@/lib/receipt-image";
+import {
+  generateReceiptPngBlob,
+  generateReceiptPngFile,
+  preloadReceiptLogo,
+} from "@/lib/receipt-image";
 import type {
   CustomerFlag,
   GuaranteeType,
@@ -35,14 +42,16 @@ import {
   X,
   CheckSquare,
   Square,
-  Share2,
+  Copy,
   Download,
+  ExternalLink,
   Loader2,
 } from "lucide-react";
 
 interface TxDetail {
   id: string;
   invoiceCode: string;
+  renterName: string | null;
   pickupAt: string;
   returnAt: string;
   actualReturnAt: string | null;
@@ -117,6 +126,7 @@ function TransaksiDetailContent() {
   const [busy, setBusy] = useState(false);
   const [sharingImg, setSharingImg] = useState(false);
   const [shareHint, setShareHint] = useState("");
+  const [waFallbackUrl, setWaFallbackUrl] = useState("");
 
   // Modal Pengembalian (Check-in)
   const [checkinOpen, setCheckinOpen] = useState(false);
@@ -147,6 +157,7 @@ function TransaksiDetailContent() {
 
   useEffect(() => {
     loadTx();
+    preloadReceiptLogo();
   }, [loadTx]);
 
   const computeSuggestedLateFee = useCallback(
@@ -251,36 +262,80 @@ function TransaksiDetailContent() {
     }
   }
 
-  async function handleShareReceiptImage() {
+  async function handleCopyReceiptAndOpenWa() {
     if (!tx) return;
+    const cleanPhone = normalizeWhatsapp(tx.customer.whatsapp);
+    const cleanWaUrl = `https://wa.me/${cleanPhone}`;
     setSharingImg(true);
     setShareHint("");
+    setWaFallbackUrl("");
+
     try {
-      const { file, blob } = await generateReceiptPngFile(tx);
-      if (
+      const canClipboardWrite =
         typeof navigator !== "undefined" &&
-        navigator.share &&
-        navigator.canShare &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          files: [file],
-          title: `Nota ${tx.invoiceCode} — ${STORE_INFO.name}`,
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `Nota-${tx.invoiceCode}.png`;
-        a.click();
-        URL.revokeObjectURL(url);
+        Boolean(navigator.clipboard?.write) &&
+        typeof ClipboardItem !== "undefined";
+
+      if (canClipboardWrite) {
+        // Passing Promise<Blob> langsung agar tetap berada di dalam synchronous user gesture iOS Safari
+        const blobPromise = generateReceiptPngBlob(tx);
+        await navigator.clipboard.write([
+          new ClipboardItem({ "image/png": blobPromise }),
+        ]);
+
+        const opened = window.open(cleanWaUrl, "_blank", "noopener,noreferrer");
+        setWaFallbackUrl(cleanWaUrl);
         setShareHint(
-          `Gambar Nota-${tx.invoiceCode}.png tersimpan. Silakan kirim ke WhatsApp penyewa.`
+          opened
+            ? "Gambar nota disalin ke clipboard! Tinggal Tempel (Paste) di chat WhatsApp pelanggan."
+            : "Gambar nota disalin ke clipboard! Klik tombol Buka WhatsApp di bawah lalu Tempel (Paste) gambarnya."
         );
+      } else {
+        // Fallback jika clipboard image tidak didukung browser
+        const { file, blob } = await generateReceiptPngFile(tx);
+        if (
+          typeof navigator !== "undefined" &&
+          navigator.share &&
+          navigator.canShare &&
+          navigator.canShare({ files: [file] })
+        ) {
+          await navigator.share({
+            files: [file],
+            title: `Nota ${tx.invoiceCode} — ${STORE_INFO.name}`,
+          });
+        } else {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `Nota-${tx.invoiceCode}.png`;
+          a.click();
+          URL.revokeObjectURL(url);
+          setWaFallbackUrl(cleanWaUrl);
+          setShareHint(
+            `Gambar Nota-${tx.invoiceCode}.png terunduh. Silakan buka WhatsApp dan kirim gambarnya.`
+          );
+        }
       }
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setShareHint("Gagal membagikan gambar nota. Coba tombol Unduh Gambar.");
+        // Jika clipboard ditolak izinnya, fallback otomatis unduh gambar + siapkan link WA
+        try {
+          const { blob } = await generateReceiptPngFile(tx);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `Nota-${tx.invoiceCode}.png`;
+          a.click();
+          URL.revokeObjectURL(url);
+          setWaFallbackUrl(cleanWaUrl);
+          setShareHint(
+            "Browser membatasi salin gambar otomatis. Gambar nota telah diunduh — silakan buka WhatsApp dan lampirkan gambarnya."
+          );
+        } catch {
+          setShareHint(
+            "Gagal memproses gambar nota. Silakan gunakan tombol Unduh Gambar (.png)."
+          );
+        }
       }
     } finally {
       setSharingImg(false);
@@ -352,11 +407,12 @@ function TransaksiDetailContent() {
     ? Math.max(0, checkinGrandTotal - tx.paidAmount)
     : 0;
 
+  const displayRenterName = tx?.renterName?.trim() || tx?.customer.name || "";
   const waUrl = useMemo(() => {
     if (!tx) return "#";
     return buildWhatsAppReceiptUrl({
       invoiceCode: tx.invoiceCode,
-      customerName: tx.customer.name,
+      customerName: displayRenterName,
       customerWhatsapp: tx.customer.whatsapp,
       pickupAt: tx.pickupAt,
       returnAt: tx.returnAt,
@@ -412,6 +468,10 @@ function TransaksiDetailContent() {
     tx.status === "SEDANG_DISEWA" &&
     new Date(tx.returnAt).getTime() < Date.now();
   const standaloneItems = tx.items.filter((i) => !i.transactionBundleId);
+  const totalItemTypes = tx.bundles.length + standaloneItems.length;
+  const totalItemUnits =
+    tx.bundles.reduce((sum, b) => sum + b.qty, 0) +
+    standaloneItems.reduce((sum, i) => sum + i.qty, 0);
 
   const overdueDiffHours =
     tx.status === "SEDANG_DISEWA"
@@ -423,7 +483,11 @@ function TransaksiDetailContent() {
   return (
     <AppShell
       title={tx.invoiceCode}
-      subtitle={`Penyewa: ${tx.customer.name} (${tx.customer.whatsapp})`}
+      subtitle={`Penyewa: ${displayRenterName} (${tx.customer.whatsapp})${
+        tx.renterName && tx.renterName !== tx.customer.name
+          ? ` • Profil WA: ${tx.customer.name}`
+          : ""
+      }`}
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2">
@@ -475,14 +539,14 @@ function TransaksiDetailContent() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={handleShareReceiptImage}
+            onClick={handleCopyReceiptAndOpenWa}
             disabled={sharingImg}
             className="min-h-[48px] px-4 rounded-2xl bg-[#25D366] hover:bg-[#1fb858] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
           >
             {sharingImg ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Share2 className="w-4 h-4" />
+              <Copy className="w-4 h-4" />
             )}
             <span>Kirim Gambar Nota ke WA</span>
           </button>
@@ -568,8 +632,19 @@ function TransaksiDetailContent() {
         </div>
 
         {shareHint && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
-            {shareHint}
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <span>{shareHint}</span>
+            {waFallbackUrl && (
+              <a
+                href={waFallbackUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-[38px] px-3.5 rounded-lg bg-[#25D366] hover:bg-[#1fb858] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Buka Chat WhatsApp</span>
+              </a>
+            )}
           </div>
         )}
 
@@ -578,59 +653,68 @@ function TransaksiDetailContent() {
           id="printable-receipt"
           className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_16px_rgba(15,23,42,0.05)] max-w-md mx-auto p-6 space-y-5"
         >
-          {/* Header Tengah Clean dengan Logo Tanpa Background */}
-          <div className="text-center space-y-1.5 pb-4 border-b border-slate-200">
-            <div className="w-28 h-28 mx-auto flex items-center justify-center">
+          {/* Header Tengah Clean dengan Logo Tanpa Background & Jarak Aman */}
+          <div className="text-center space-y-1 pb-4 border-b border-slate-300">
+            <div className="w-28 h-28 mx-auto mb-3.5 flex items-center justify-center">
               <img
                 src="/logo.png"
                 alt="TKTDW Adventure"
                 className="w-full h-full object-contain"
               />
             </div>
-            <h2 className="text-lg font-bold tracking-tight text-slate-900">
+            <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
               {STORE_INFO.name}
             </h2>
-            <p className="text-xs text-slate-500">{STORE_INFO.tagline}</p>
-            <p className="text-[11px] text-slate-500 leading-relaxed max-w-xs mx-auto">
+            <p className="text-xs font-medium text-gray-600">{STORE_INFO.tagline}</p>
+            <p className="text-[11px] text-gray-600 leading-relaxed max-w-xs mx-auto">
               {STORE_INFO.address}
+            </p>
+            <p className="text-[11px] font-bold text-slate-900 pt-0.5">
+              WA: {formatStoreWhatsappDisplay(STORE_INFO.phone)}
             </p>
           </div>
 
           {/* Info Transaksi Ringkas & Rapi */}
-          <div className="space-y-1.5 text-xs pb-4 border-b border-dashed border-slate-200">
+          <div className="space-y-1.5 text-xs pb-4 border-b border-dashed border-slate-300">
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">No. Nota</span>
+              <span className="text-gray-600">No. Nota</span>
               <span className="font-bold text-slate-900 font-mono">
                 {tx.invoiceCode}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Penyewa</span>
-              <span className="font-semibold text-slate-900 text-right">
-                {tx.customer.name} ({tx.customer.whatsapp})
+              <span className="text-gray-600">Tgl Cetak</span>
+              <span className="font-medium text-slate-900 text-right">
+                {formatDateTimeWIB(tx.createdAt)}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Jaminan</span>
+              <span className="text-gray-600">Penyewa</span>
+              <span className="font-semibold text-slate-900 text-right">
+                {displayRenterName} ({tx.customer.whatsapp})
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-gray-600">Jaminan</span>
               <span className="font-medium text-slate-800 text-right">
                 {GUARANTEE_LABELS[tx.guaranteeType]}
                 {tx.guaranteeNote ? ` (${tx.guaranteeNote})` : ""}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Ambil</span>
+              <span className="text-gray-600">Ambil</span>
               <span className="font-medium text-slate-800">
                 {formatDateTimeID(tx.pickupAt)}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Kembali</span>
+              <span className="text-gray-600">Kembali</span>
               <span className="font-medium text-slate-800">
                 {formatDateTimeID(tx.returnAt)}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Durasi Sewa</span>
+              <span className="text-gray-600">Durasi Sewa</span>
               <span className="font-semibold text-slate-900">
                 {formatDurationBadge(
                   tx.durationHours ?? 36,
@@ -640,7 +724,7 @@ function TransaksiDetailContent() {
             </div>
             {tx.actualReturnAt && (
               <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Dikembalikan</span>
+                <span className="text-gray-600">Dikembalikan</span>
                 <span className="font-semibold text-emerald-700">
                   {formatDateTimeID(tx.actualReturnAt)}
                 </span>
@@ -649,8 +733,8 @@ function TransaksiDetailContent() {
           </div>
 
           {/* Tabel Item Bersih */}
-          <div className="space-y-2.5 pb-4 border-b border-dashed border-slate-200">
-            <div className="grid grid-cols-12 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="space-y-2.5 pb-4 border-b border-dashed border-slate-300">
+            <div className="grid grid-cols-12 text-[10px] font-bold uppercase tracking-wider text-gray-600">
               <span className="col-span-7">Item / Paket</span>
               <span className="col-span-2 text-center">Qty</span>
               <span className="col-span-3 text-right">Subtotal</span>
@@ -666,7 +750,7 @@ function TransaksiDetailContent() {
                     <p className="font-semibold text-slate-900">
                       {b.bundleNameSnapshot}
                     </p>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-gray-600">
                       {formatRupiah(b.dailyPriceSnapshot)}/36j ×{" "}
                       {tx.priceMultiplier ?? 1}
                     </p>
@@ -693,7 +777,7 @@ function TransaksiDetailContent() {
                       <p className="font-semibold text-slate-900">
                         {item.itemNameSnapshot}
                       </p>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-gray-600">
                         {extra ? `${extra} • ` : ""}
                         {formatRupiah(item.dailyPriceSnapshot)}/36j ×{" "}
                         {tx.priceMultiplier ?? 1}
@@ -712,71 +796,79 @@ function TransaksiDetailContent() {
           </div>
 
           {/* Ringkasan Biaya Clean */}
-          <div className="space-y-1.5 text-xs pb-4 border-b border-slate-200">
-            <div className="flex justify-between text-slate-500">
+          <div className="space-y-1.5 text-xs pb-4 border-b border-slate-300">
+            <div className="flex justify-between font-semibold text-slate-800">
+              <span>Total Alat</span>
+              <span>
+                {totalItemTypes} item ({totalItemUnits} unit)
+              </span>
+            </div>
+            <div className="flex justify-between text-gray-600">
               <span>Subtotal Sewa</span>
               <span>{formatRupiah(tx.rentalSubtotal)}</span>
             </div>
             {tx.lateFee > 0 && (
-              <div className="flex justify-between text-red-600">
+              <div className="flex justify-between text-red-700 font-medium">
                 <span>Denda Keterlambatan</span>
                 <span>+{formatRupiah(tx.lateFee)}</span>
               </div>
             )}
             {tx.damageFee > 0 && (
-              <div className="flex justify-between text-red-600">
+              <div className="flex justify-between text-red-700 font-medium">
                 <span>Denda Kerusakan</span>
                 <span>+{formatRupiah(tx.damageFee)}</span>
               </div>
             )}
             {tx.cleaningFee > 0 && (
-              <div className="flex justify-between text-amber-700">
+              <div className="flex justify-between text-amber-800 font-medium">
                 <span>Biaya Cuci Kotor</span>
                 <span>+{formatRupiah(tx.cleaningFee)}</span>
               </div>
             )}
             {tx.discountAmount > 0 && (
-              <div className="flex justify-between text-emerald-700">
+              <div className="flex justify-between text-emerald-700 font-medium">
                 <span>Diskon</span>
                 <span>-{formatRupiah(tx.discountAmount)}</span>
               </div>
             )}
-            <div className="flex justify-between text-sm font-bold text-slate-900 pt-1.5">
-              <span>Total</span>
+            <div className="flex justify-between text-sm font-extrabold text-slate-900 pt-1.5">
+              <span>Total Tagihan</span>
               <span>{formatRupiah(tx.totalAmount)}</span>
             </div>
-            <div className="flex justify-between text-slate-500">
+            <div className="flex justify-between text-gray-600">
               <span>Sudah Dibayar</span>
               <span>{formatRupiah(tx.paidAmount)}</span>
             </div>
             {remaining > 0 && (
-              <div className="flex justify-between font-bold text-red-600 pt-0.5">
+              <div className="flex justify-between font-bold text-red-700 pt-0.5">
                 <span>Sisa Pembayaran</span>
                 <span>{formatRupiah(remaining)}</span>
               </div>
             )}
           </div>
 
-          {/* Status Akhir Bersih di Tengah (ala struk thermal modern) */}
-          <div className="text-center space-y-2">
-            <p
-              className={`text-base font-extrabold tracking-wide ${
-                remaining === 0 ? "text-emerald-700" : "text-amber-600"
+          {/* Status Akhir Tegas dengan Border agar tetap jelas saat cetak hitam-putih */}
+          <div className="text-center space-y-2.5">
+            <div
+              className={`inline-block px-5 py-2 rounded-lg border-2 text-sm font-bold tracking-wide ${
+                remaining === 0
+                  ? "border-emerald-700 bg-emerald-50 text-emerald-800"
+                  : "border-amber-700 bg-amber-50 text-amber-900"
               }`}
             >
               {remaining === 0
                 ? "LUNAS"
-                : `DP / SISA ${formatRupiah(remaining)}`}
-            </p>
+                : `BELUM LUNAS • SISA ${formatRupiah(remaining)}`}
+            </div>
 
             {(tx.notes || tx.returnNotes) && (
-              <div className="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2.5 text-left space-y-0.5">
+              <div className="text-[11px] text-gray-700 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-left space-y-0.5">
                 {tx.notes && <p>Catatan: {tx.notes}</p>}
                 {tx.returnNotes && <p>Kembali: {tx.returnNotes}</p>}
               </div>
             )}
 
-            <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
+            <p className="text-[11px] text-gray-600 leading-relaxed pt-1">
               Terima kasih telah menyewa di {STORE_INFO.name}. Mohon jaga
               kelengkapan alat &amp; konfirmasi admin jika memperpanjang waktu
               sewa.

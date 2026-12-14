@@ -23,6 +23,7 @@ import {
 interface TxRow {
   id: string;
   invoiceCode: string;
+  renterName?: string | null;
   pickupAt: string;
   returnAt: string;
   durationHours: number;
@@ -166,8 +167,15 @@ function TransaksiContent() {
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-charcoal-900 text-base">
-                          {tx.customer.name}
+                          {tx.renterName?.trim() || tx.customer.name}
                         </span>
+                        {tx.renterName &&
+                          tx.renterName.trim().toLowerCase() !==
+                            tx.customer.name.trim().toLowerCase() && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                              WA: {tx.customer.name}
+                            </span>
+                          )}
                         <span className="text-xs font-mono text-charcoal-500">
                           {tx.invoiceCode}
                         </span>

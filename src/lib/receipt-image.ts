@@ -1,7 +1,9 @@
 import {
   formatDateTimeID,
+  formatDateTimeWIB,
   formatDurationBadge,
   formatRupiah,
+  formatStoreWhatsappDisplay,
   GUARANTEE_LABELS,
   STORE_INFO,
 } from "./format";
@@ -9,6 +11,7 @@ import type { GuaranteeType } from "@prisma/client";
 
 export interface ReceiptImageInput {
   invoiceCode: string;
+  renterName?: string | null;
   createdAt: string | Date;
   pickupAt: string | Date;
   returnAt: string | Date;
@@ -45,6 +48,8 @@ export interface ReceiptImageInput {
   }>;
 }
 
+let cachedLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -55,6 +60,14 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+export function preloadReceiptLogo(): Promise<HTMLImageElement | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (!cachedLogoPromise) {
+    cachedLogoPromise = loadImage("/logo.png");
+  }
+  return cachedLogoPromise;
+}
+
 function fitText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -62,7 +75,10 @@ function fitText(
 ): string {
   if (ctx.measureText(text).width <= maxWidth) return text;
   let truncated = text;
-  while (truncated.length > 1 && ctx.measureText(`${truncated}...`).width > maxWidth) {
+  while (
+    truncated.length > 1 &&
+    ctx.measureText(`${truncated}...`).width > maxWidth
+  ) {
     truncated = truncated.slice(0, -1);
   }
   return `${truncated}...`;
@@ -99,121 +115,160 @@ function drawWrappedText(
   return curY;
 }
 
-export async function generateReceiptPngFile(
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+export async function generateReceiptPngBlob(
   tx: ReceiptImageInput
-): Promise<{ file: File; blob: Blob }> {
-  const width = 900;
-  const padX = 56;
+): Promise<Blob> {
+  const width = 800;
+  const padX = 48;
   const contentWidth = width - padX * 2;
   const standaloneItems = tx.items.filter((i) => !i.transactionBundleId);
   const lineCount = tx.bundles.length + standaloneItems.length;
+  const totalUnits =
+    tx.bundles.reduce((s, b) => s + b.qty, 0) +
+    standaloneItems.reduce((s, i) => s + i.qty, 0);
   const extraFeesCount =
     (tx.lateFee > 0 ? 1 : 0) +
     (tx.damageFee > 0 ? 1 : 0) +
     (tx.cleaningFee > 0 ? 1 : 0) +
     (tx.discountAmount > 0 ? 1 : 0);
 
-  // Hitung tinggi kanvas dengan buffer cukup besar agar tidak terpotong sebelum crop akhir
-  const notesExtra = tx.notes ? Math.ceil(tx.notes.length / 45) * 28 + 56 : 0;
+  const notesExtra = tx.notes ? Math.ceil(tx.notes.length / 45) * 26 + 56 : 0;
   const estimatedHeight =
-    1250 +
-    lineCount * 80 +
-    extraFeesCount * 44 +
-    notesExtra;
+    1340 + lineCount * 76 + extraFeesCount * 42 + notesExtra;
+
+  // Gunakan pixelRatio: 3 (dengan batas aman 15jt piksel agar tidak pernah melebihi batas canvas iOS Safari)
+  const pixelRatio = Math.min(
+    3,
+    Math.max(1.5, Math.floor(Math.sqrt(15_000_000 / (width * estimatedHeight)) * 10) / 10)
+  );
 
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = estimatedHeight;
+  canvas.width = Math.round(width * pixelRatio);
+  canvas.height = Math.round(estimatedHeight * pixelRatio);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas tidak didukung di browser ini.");
+
+  ctx.scale(pixelRatio, pixelRatio);
 
   // Background putih bersih
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, estimatedHeight);
 
-  // Tepi perforasi halus atas & bawah (gaya struk rapi)
-  ctx.fillStyle = "#e2e8f0";
-  const toothW = 24;
+  // Tepi perforasi halus atas
+  ctx.fillStyle = "#cbd5e1";
+  const toothW = 22;
   for (let x = 0; x < width; x += toothW) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.lineTo(x + toothW / 2, 10);
+    ctx.lineTo(x + toothW / 2, 9);
     ctx.lineTo(x + toothW, 0);
     ctx.closePath();
     ctx.fill();
   }
 
-  let y = 44;
+  let y = 42;
 
-  // Logo transparan di tengah
-  const logoImg = await loadImage("/logo.png");
+  // Logo transparan di tengah dengan jarak aman di bawahnya
+  const logoImg = await preloadReceiptLogo();
   if (logoImg) {
-    const targetH = 148;
+    const targetH = 136;
     const targetW = Math.round((logoImg.width / logoImg.height) * targetH);
     ctx.drawImage(logoImg, (width - targetW) / 2, y, targetW, targetH);
-    y += targetH + 16;
+    y += targetH + 36;
   } else {
-    y += 16;
+    y += 18;
   }
 
   const fontSans =
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
-  // Header Nama Toko & Alamat
+  // Header Nama Toko, Tagline, Alamat & WA Toko
   ctx.fillStyle = "#0f172a";
-  ctx.font = `700 32px ${fontSans}`;
+  ctx.font = `800 30px ${fontSans}`;
   ctx.textAlign = "center";
   ctx.fillText(STORE_INFO.name, width / 2, y);
-  y += 32;
+  y += 28;
 
-  ctx.fillStyle = "#64748b";
-  ctx.font = `500 20px ${fontSans}`;
+  ctx.fillStyle = "#4B5563";
+  ctx.font = `600 18px ${fontSans}`;
   ctx.fillText(STORE_INFO.tagline, width / 2, y);
-  y += 30;
+  y += 26;
 
-  ctx.fillStyle = "#64748b";
-  ctx.font = `400 18px ${fontSans}`;
+  ctx.fillStyle = "#4B5563";
+  ctx.font = `500 17px ${fontSans}`;
   y = drawWrappedText(
     ctx,
     STORE_INFO.address,
     width / 2,
     y,
-    contentWidth - 60,
-    25,
+    contentWidth - 40,
+    23,
     "center"
   );
-  y += 14;
+
+  ctx.fillStyle = "#111827";
+  ctx.font = `700 17px ${fontSans}`;
+  ctx.textAlign = "center";
+  ctx.fillText(
+    `WA: ${formatStoreWhatsappDisplay(STORE_INFO.phone)}`,
+    width / 2,
+    y + 2
+  );
+  y += 26;
 
   const drawDivider = (dashed = false) => {
     ctx.save();
-    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeStyle = "#94a3b8";
     ctx.lineWidth = 1.5;
-    if (dashed) ctx.setLineDash([8, 6]);
+    if (dashed) ctx.setLineDash([7, 5]);
     ctx.beginPath();
     ctx.moveTo(padX, y);
     ctx.lineTo(width - padX, y);
     ctx.stroke();
     ctx.restore();
-    y += 28;
+    y += 26;
   };
 
   const drawKV = (label: string, val: string, bold = false) => {
-    ctx.font = `400 20px ${fontSans}`;
-    ctx.fillStyle = "#64748b";
+    ctx.font = `500 18px ${fontSans}`;
+    ctx.fillStyle = "#4B5563";
     ctx.textAlign = "left";
     ctx.fillText(label, padX, y);
 
-    ctx.font = `${bold ? "700" : "500"} 20px ${fontSans}`;
-    ctx.fillStyle = "#0f172a";
+    ctx.font = `${bold ? "700" : "600"} 18px ${fontSans}`;
+    ctx.fillStyle = "#111827";
     ctx.textAlign = "right";
-    ctx.fillText(fitText(ctx, val, contentWidth - 190), width - padX, y);
-    y += 32;
+    ctx.fillText(fitText(ctx, val, contentWidth - 175), width - padX, y);
+    y += 30;
   };
 
   drawDivider(false);
 
+  const displayName = tx.renterName?.trim() || tx.customer.name;
   drawKV("No. Nota", tx.invoiceCode, true);
-  drawKV("Penyewa", `${tx.customer.name} (${tx.customer.whatsapp})`, true);
+  drawKV("Tgl Cetak", formatDateTimeWIB(tx.createdAt));
+  drawKV("Penyewa", `${displayName} (${tx.customer.whatsapp})`, true);
   drawKV(
     "Jaminan",
     `${GUARANTEE_LABELS[tx.guaranteeType]}${
@@ -232,45 +287,45 @@ export async function generateReceiptPngFile(
   drawDivider(true);
 
   // Header kolom item
-  ctx.font = `700 18px ${fontSans}`;
-  ctx.fillStyle = "#64748b";
+  ctx.font = `700 16px ${fontSans}`;
+  ctx.fillStyle = "#4B5563";
   ctx.textAlign = "left";
   ctx.fillText("ITEM / PAKET", padX, y);
   ctx.textAlign = "right";
-  ctx.fillText("QTY   TARIF", width - padX - 185, y);
+  ctx.fillText("QTY   TARIF", width - padX - 165, y);
   ctx.fillText("SUBTOTAL", width - padX, y);
-  y += 28;
+  y += 26;
 
   // Rincian Paket
   for (const b of tx.bundles) {
     ctx.textAlign = "left";
-    ctx.font = `600 21px ${fontSans}`;
-    ctx.fillStyle = "#0f172a";
-    ctx.fillText(fitText(ctx, b.bundleNameSnapshot, 410), padX, y);
+    ctx.font = `700 19px ${fontSans}`;
+    ctx.fillStyle = "#111827";
+    ctx.fillText(fitText(ctx, b.bundleNameSnapshot, 360), padX, y);
 
     ctx.textAlign = "right";
-    ctx.font = `400 19px ${fontSans}`;
-    ctx.fillStyle = "#475569";
+    ctx.font = `500 17px ${fontSans}`;
+    ctx.fillStyle = "#374151";
     ctx.fillText(
       `${b.qty} × ${formatRupiah(b.dailyPriceSnapshot)}`,
-      width - padX - 185,
+      width - padX - 165,
       y
     );
 
-    ctx.font = `700 21px ${fontSans}`;
-    ctx.fillStyle = "#0f172a";
+    ctx.font = `700 19px ${fontSans}`;
+    ctx.fillStyle = "#111827";
     ctx.fillText(formatRupiah(b.subtotal), width - padX, y);
-    y += 26;
+    y += 24;
 
     ctx.textAlign = "left";
-    ctx.font = `400 17px ${fontSans}`;
-    ctx.fillStyle = "#94a3b8";
+    ctx.font = `500 16px ${fontSans}`;
+    ctx.fillStyle = "#4B5563";
     ctx.fillText(
       `Paket Bundling • ×${tx.priceMultiplier || 1} periode`,
       padX,
       y
     );
-    y += 38;
+    y += 34;
   }
 
   // Rincian Item Satuan
@@ -280,37 +335,38 @@ export async function generateReceiptPngFile(
       .join(" • ");
 
     ctx.textAlign = "left";
-    ctx.font = `600 21px ${fontSans}`;
-    ctx.fillStyle = "#0f172a";
-    ctx.fillText(fitText(ctx, item.itemNameSnapshot, 410), padX, y);
+    ctx.font = `700 19px ${fontSans}`;
+    ctx.fillStyle = "#111827";
+    ctx.fillText(fitText(ctx, item.itemNameSnapshot, 360), padX, y);
 
     ctx.textAlign = "right";
-    ctx.font = `400 19px ${fontSans}`;
-    ctx.fillStyle = "#475569";
+    ctx.font = `500 17px ${fontSans}`;
+    ctx.fillStyle = "#374151";
     ctx.fillText(
       `${item.qty} × ${formatRupiah(item.dailyPriceSnapshot)}`,
-      width - padX - 185,
+      width - padX - 165,
       y
     );
 
-    ctx.font = `700 21px ${fontSans}`;
-    ctx.fillStyle = "#0f172a";
+    ctx.font = `700 19px ${fontSans}`;
+    ctx.fillStyle = "#111827";
     ctx.fillText(formatRupiah(item.subtotal), width - padX, y);
-    y += 26;
+    y += 24;
 
     ctx.textAlign = "left";
-    ctx.font = `400 17px ${fontSans}`;
-    ctx.fillStyle = "#94a3b8";
+    ctx.font = `500 16px ${fontSans}`;
+    ctx.fillStyle = "#4B5563";
     ctx.fillText(
       `${extra ? `${extra} • ` : ""}×${tx.priceMultiplier || 1} tarif`,
       padX,
       y
     );
-    y += 38;
+    y += 34;
   }
 
   drawDivider(true);
 
+  drawKV("Total Alat", `${lineCount} item (${totalUnits} unit)`, true);
   drawKV("Subtotal Sewa", formatRupiah(tx.rentalSubtotal));
   if (tx.lateFee > 0) drawKV("Denda Keterlambatan", `+${formatRupiah(tx.lateFee)}`);
   if (tx.damageFee > 0) drawKV("Denda Kerusakan", `+${formatRupiah(tx.damageFee)}`);
@@ -318,80 +374,108 @@ export async function generateReceiptPngFile(
   if (tx.discountAmount > 0) drawKV("Diskon", `-${formatRupiah(tx.discountAmount)}`);
 
   y += 6;
-  ctx.font = `700 26px ${fontSans}`;
+  ctx.font = `800 24px ${fontSans}`;
   ctx.fillStyle = "#0f172a";
   ctx.textAlign = "left";
   ctx.fillText("Total Tagihan", padX, y);
   ctx.textAlign = "right";
   ctx.fillText(formatRupiah(tx.totalAmount), width - padX, y);
-  y += 36;
+  y += 34;
 
   drawKV("Sudah Dibayar", formatRupiah(tx.paidAmount));
   const remaining = Math.max(0, tx.totalAmount - tx.paidAmount);
   if (remaining > 0) {
-    ctx.font = `700 22px ${fontSans}`;
-    ctx.fillStyle = "#dc2626";
+    ctx.font = `700 20px ${fontSans}`;
+    ctx.fillStyle = "#b91c1c";
     ctx.textAlign = "left";
     ctx.fillText("Sisa Pembayaran", padX, y);
     ctx.textAlign = "right";
     ctx.fillText(formatRupiah(remaining), width - padX, y);
-    y += 36;
+    y += 32;
   }
 
   y += 8;
   drawDivider(false);
 
-  // Stamp Status Pembayaran yang bersih di tengah (tanpa badge operasional kasir)
+  // Stamp Status Pembayaran tegas dengan border agar tetap jelas saat cetak hitam-putih
+  const stampText =
+    remaining === 0
+      ? "LUNAS"
+      : `BELUM LUNAS • SISA ${formatRupiah(remaining)}`;
+  ctx.font = `800 23px ${fontSans}`;
+  const textWidth = ctx.measureText(stampText).width;
+  const boxW = Math.min(contentWidth, textWidth + 56);
+  const boxH = 52;
+  const boxX = (width - boxW) / 2;
+  const boxY = y - 6;
+
+  ctx.save();
+  drawRoundedRectPath(ctx, boxX, boxY, boxW, boxH, 10);
+  ctx.fillStyle = remaining === 0 ? "#f0fdf4" : "#fffbeb";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = remaining === 0 ? "#15803d" : "#b45309";
+  ctx.stroke();
+
   ctx.textAlign = "center";
-  ctx.font = `800 30px ${fontSans}`;
+  ctx.textBaseline = "middle";
   ctx.fillStyle = remaining === 0 ? "#15803d" : "#b45309";
-  ctx.fillText(
-    remaining === 0 ? "LUNAS" : `BELUM LUNAS • SISA ${formatRupiah(remaining)}`,
-    width / 2,
-    y
-  );
-  y += 38;
+  ctx.fillText(stampText, width / 2, boxY + boxH / 2 + 1);
+  ctx.restore();
+
+  y = boxY + boxH + 26;
 
   if (tx.notes) {
-    ctx.fillStyle = "#475569";
-    ctx.font = `400 18px ${fontSans}`;
+    ctx.fillStyle = "#374151";
+    ctx.font = `500 17px ${fontSans}`;
     y = drawWrappedText(
       ctx,
       `Catatan: ${tx.notes}`,
       width / 2,
       y,
       contentWidth,
-      24,
+      23,
       "center"
     );
-    y += 12;
+    y += 10;
   }
 
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = `400 17px ${fontSans}`;
+  ctx.fillStyle = "#4B5563";
+  ctx.font = `500 16px ${fontSans}`;
   y = drawWrappedText(
     ctx,
     "Terima kasih telah menyewa di TKTDW ADVENTURE. Mohon cek kelengkapan alat & konfirmasi admin jika memperpanjang waktu sewa.",
     width / 2,
-    y + 4,
+    y + 2,
     contentWidth,
-    24,
+    22,
     "center"
   );
 
-  const finalHeight = y + 34;
+  const finalHeight = y + 32;
   const finalCanvas = document.createElement("canvas");
-  finalCanvas.width = width;
-  finalCanvas.height = finalHeight;
+  finalCanvas.width = Math.round(width * pixelRatio);
+  finalCanvas.height = Math.round(finalHeight * pixelRatio);
   const fCtx = finalCanvas.getContext("2d")!;
-  fCtx.drawImage(canvas, 0, 0, width, finalHeight, 0, 0, width, finalHeight);
+  fCtx.drawImage(
+    canvas,
+    0,
+    0,
+    finalCanvas.width,
+    finalCanvas.height,
+    0,
+    0,
+    finalCanvas.width,
+    finalCanvas.height
+  );
 
   // Tepi perforasi bawah
-  fCtx.fillStyle = "#e2e8f0";
+  fCtx.scale(pixelRatio, pixelRatio);
+  fCtx.fillStyle = "#cbd5e1";
   for (let x = 0; x < width; x += toothW) {
     fCtx.beginPath();
     fCtx.moveTo(x, finalHeight);
-    fCtx.lineTo(x + toothW / 2, finalHeight - 10);
+    fCtx.lineTo(x + toothW / 2, finalHeight - 9);
     fCtx.lineTo(x + toothW, finalHeight);
     fCtx.closePath();
     fCtx.fill();
@@ -404,9 +488,15 @@ export async function generateReceiptPngFile(
     }, "image/png");
   });
 
+  return blob;
+}
+
+export async function generateReceiptPngFile(
+  tx: ReceiptImageInput
+): Promise<{ file: File; blob: Blob }> {
+  const blob = await generateReceiptPngBlob(tx);
   const file = new File([blob], `Nota-${tx.invoiceCode}.png`, {
     type: "image/png",
   });
-
   return { file, blob };
 }

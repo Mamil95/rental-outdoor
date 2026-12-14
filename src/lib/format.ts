@@ -11,10 +11,22 @@ export const STORE_INFO = {
   tagline: process.env.NEXT_PUBLIC_STORE_TAGLINE || "Rental Outdoor • Go & Fun",
   address:
     process.env.NEXT_PUBLIC_STORE_ADDRESS ||
-    "Semawung, Sedayu, Muntilan, Magelang, Jawa Tengah 56412",
-  phone: process.env.NEXT_PUBLIC_STORE_PHONE || "6281234567890",
+    "Semawung, Sedayu, Muntilan, Magelang, Jawa Tengah",
+  phone: process.env.NEXT_PUBLIC_STORE_PHONE || "0858-7082-7329",
   instagram: process.env.NEXT_PUBLIC_STORE_INSTAGRAM || "@tktdw.adventure",
 };
+
+export function formatStoreWhatsappDisplay(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "0858-7082-7329";
+  if (trimmed.includes("-")) return trimmed;
+  const digits = trimmed.replace(/\D/g, "");
+  const local = digits.startsWith("62") ? `0${digits.slice(2)}` : digits;
+  if (local.length >= 10 && local.length <= 13) {
+    return `${local.slice(0, 4)}-${local.slice(4, 8)}-${local.slice(8)}`;
+  }
+  return trimmed;
+}
 
 export function formatRupiah(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -35,6 +47,19 @@ export function formatDateTimeID(date: Date | string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
+}
+
+export function formatDateTimeWIB(date: Date | string): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  const formatted = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+  return `${formatted} WIB`;
 }
 
 export function formatDateShortID(date: Date | string): string {

@@ -54,16 +54,49 @@ export async function PATCH(
       );
     }
 
+    const nextName =
+      body.name !== undefined ? String(body.name).trim() : existing.name;
+    if (!nextName) {
+      return NextResponse.json(
+        { error: "Nama lengkap wajib diisi." },
+        { status: 400 }
+      );
+    }
+
     const nextWhatsapp =
       body.whatsapp !== undefined
         ? normalizeWhatsapp(String(body.whatsapp))
         : existing.whatsapp;
 
+    if (!nextWhatsapp || nextWhatsapp.length < 9) {
+      return NextResponse.json(
+        { error: "Nomor WhatsApp tidak valid (minimal 9 digit, contoh 0858...)." },
+        { status: 400 }
+      );
+    }
+
+    if (nextWhatsapp !== existing.whatsapp) {
+      const duplicate = await prisma.customer.findFirst({
+        where: {
+          whatsapp: nextWhatsapp,
+          id: { not: id },
+        },
+        select: { id: true, name: true },
+      });
+      if (duplicate) {
+        return NextResponse.json(
+          {
+            error: `Nomor WhatsApp ${nextWhatsapp} sudah terdaftar pada pelanggan "${duplicate.name}".`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const updated = await prisma.customer.update({
       where: { id },
       data: {
-        name:
-          body.name !== undefined ? String(body.name).trim() : existing.name,
+        name: nextName,
         whatsapp: nextWhatsapp,
         flag:
           body.flag !== undefined &&
